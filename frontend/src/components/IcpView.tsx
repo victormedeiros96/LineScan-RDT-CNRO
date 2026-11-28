@@ -892,7 +892,20 @@ export function IcpView() {
     setDetalhePlaca(null)
     setErroPlaca('')
     const local = inventario?.placas.find((placa) => placa.id === id)
-    if (local?.faixa) setFaixaSelecionada(local.faixa)
+    if (local) {
+      // Em bloco/inspeção os itens são janelas contíguas (lote_20m/intervalo_N),
+      // não a faixa de 5 m da placa. Trocar para `local.faixa` fazia o efeito de
+      // sincronização cair no item 0 e voltar a navegação. Se a placa já está no
+      // item selecionado, não mexe na navegação; senão vai para o item do modo
+      // atual que a contém (ou para a faixa exata no modo Faixa 5 m).
+      const atual = faixasComPlacas.find((faixa) => faixa.arquivo === faixaSelecionada)
+      if (!atual || !sobrepoeFaixa(local, atual)) {
+        const alvo =
+          faixasComPlacas.find((faixa) => faixa.arquivo === local.faixa) ??
+          faixasComPlacas.find((faixa) => sobrepoeFaixa(local, faixa))
+        if (alvo) setFaixaSelecionada(alvo.arquivo)
+      }
+    }
     const nome = viagemNome.trim()
     if (!nome) return
     setCarregandoPlaca(true)
@@ -903,7 +916,7 @@ export function IcpView() {
     } finally {
       setCarregandoPlaca(false)
     }
-  }, [viagemNome, inventario])
+  }, [viagemNome, inventario, faixasComPlacas, faixaSelecionada])
 
   const placaDetalhe = useMemo(
     () =>
