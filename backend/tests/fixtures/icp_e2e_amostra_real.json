@@ -1,0 +1,30 @@
+{
+  "fonte": {
+    "arquivo": "Anexo II.10 - PL-ICP-19-0775-001-R00_PPV01.xlsx",
+    "aba": "ICP_2",
+    "local": "PVV01 (Seletiva)",
+    "data_ficha": "Maio/2025",
+    "norma": "DNIT 062/2004-PRO",
+    "observacao": "Contagens reais da ficha da concessionária. A rotulagem por placa abaixo distribui as contagens reais em P001..P020 para exercitar o caminho rotulagem -> ICP; a soma por classe reproduz a ficha."
+  },
+  "total_placas": 20,
+  "rotulagem": [
+    ["P001", "T8-B"], ["P002", "T8-B"], ["P003", "T8-B"], ["P004", "T8-B"],
+    ["P005", "T8-B"], ["P006", "T8-B"], ["P007", "T8-B"], ["P008", "T8-B"],
+    ["P009", "T8-B"], ["P010", "T8-B"], ["P011", "T8-B"], ["P012", "T8-B"],
+    ["P013", "T8-B"], ["P014", "T8-B"], ["P015", "T8-B"], ["P016", "T8-B"],
+    ["P001", "T10"], ["P002", "T10"], ["P003", "T10"], ["P004", "T10"],
+    ["P005", "T10"], ["P006", "T10"], ["P007", "T10"], ["P008", "T10"],
+    ["P009", "T10"], ["P010", "T10"], ["P011", "T10"], ["P012", "T10"],
+    ["P013", "T10"], ["P014", "T10"], ["P015", "T10"], ["P016", "T10"],
+    ["P017", "T10"], ["P018", "T10"], ["P019", "T10"], ["P020", "T10"],
+    ["P001", "T15"]
+  ],
+  "referencia": {
+    "vdt": 35.4197,
+    "q": null,
+    "vdc": 28.011248262117213,
+    "icp": 71.98875173788278,
+    "conceito": "Muito Bom"
+  }
+}

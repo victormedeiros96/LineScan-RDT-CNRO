@@ -165,3 +165,42 @@ def test_marcacao_sem_inventario_e_404(client_viagem) -> None:
         json={"placa_id": "P0001", "tipo": 1, "severidade": "A"},
     )
     assert resposta.status_code == 404
+
+
+def test_marcacao_geometria_calcula_severidade(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+
+    resposta = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={
+            "placa_id": "P0001",
+            "tipo": 7,
+            "geometria": {"abertura_mm": 50},
+        },
+    )
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert corpo["marcacao"]["severidade"] == "A"
+    assert corpo["marcacao"]["geometria"] == {"abertura_mm": 50}
+    assert corpo["resultado"]["vdc"] > 0
+
+
+def test_marcacao_geometria_invalida_400(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    resposta = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 14, "geometria": {"percentual_escamacao": 120}},
+    )
+    assert resposta.status_code == 400
+
+
+def test_marcacao_tipo_auto_sem_geometria_400(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    resposta = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 2},
+    )
+    assert resposta.status_code == 400

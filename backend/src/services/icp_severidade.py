@@ -48,12 +48,12 @@ def severidade_fissura_linear(
     if abertura < 0 or degrau < 0:
         raise ValueError("abertura e degrau não podem ser negativos")
 
-    if degrau > 10:
+    if degrau >= 10:
         return "A"
     if tratada:
         # Tratada em boas condições e sem degrau = B; com degrau (<10) = M.
         return "M" if degrau > 0 else "B"
-    if abertura > 50:
+    if abertura >= 50:
         return "A"
     if abertura >= 12 or degrau > 0:
         return "M"
