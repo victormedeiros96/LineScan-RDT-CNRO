@@ -942,6 +942,12 @@ levanta `ValueError` explícito. O `ModelConfig` expõe `catalogo`, então
 `listar_modelos()` também entrega o catálogo. Regressão em
 `backend/tests/test_icp_catalogo.py`.
 
+`validar_combinacao(tipo, severidade)` (RDT1-52) rejeita combinações sem curva
+antes do cálculo: `U`/vazio viram "sem severidade" para 2, 3, 7, 10–12, 14, 15,
+20; 1, 4, 5, 6, 8, 9, 13, 16–19 exigem `B/M/A`; o carregamento do catálogo
+confere cobertura dos tipos 1–20 e o conjunto exato de severidades de cada modo.
+Regressão em `backend/tests/test_icp_catalogo_combinacoes.py`.
+
 ### Processamento e juntas no job do rígido (RDT1-21 / RDT1-22)
 
 O cartão **ICP** inicia o mesmo fluxo das imagens (configuração → upload →

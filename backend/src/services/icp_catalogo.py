@@ -20,11 +20,20 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from src.services.icp_calculator import ITENS_SEM_SEVERIDADE
+
 _SEVERIDADES = ("B", "M", "A")
 _PADRAO_CLASSE = re.compile(r"^T(\d{1,2})(?:-([BMA]))?$")
 _CAMINHO_PADRAO = (
     Path(__file__).resolve().parents[3] / "modelos" / "icp" / "config.json"
 )
+
+# Modos de rotulagem (nota ``ICP/Catálogo normativo DNIT — Rígido (ICP)``, §7).
+TIPOS_AUTO = frozenset({2, 3, 7, 12, 14})  # severidade calculada na imagem
+TIPOS_CLASSE = frozenset({1, 4, 5, 6, 8, 9, 13, 16, 17, 18, 19})  # no rótulo
+TIPOS_SEM_SEVERIDADE = frozenset(ITENS_SEM_SEVERIDADE)  # 10, 11, 15
+TIPOS_REGISTRO = frozenset({20})  # não dedutível
+TIPOS_VALIDOS = frozenset(range(1, 21))
 
 
 def _normalizar(classe: str) -> str:
@@ -84,7 +93,64 @@ def carregar_catalogo(
             raise ValueError(f"classe duplicada no catálogo: {classe!r}")
         catalogo[classe] = (tipo_config, sev_config)
 
+    _validar_catalogo(catalogo)
     return catalogo
+
+
+def validar_combinacao(
+    tipo: int, severidade: str | None
+) -> tuple[int, str | None]:
+    """Valida um par ``(tipo, severidade)`` antes do cálculo.
+
+    ``U`` (legado para os itens sem severidade) é tratado como ``None``. Levanta
+    ``ValueError`` informativo para combinação inexistente (ex.: tipo 11 com "A",
+    tipo 1 sem severidade, tipo 20 com qualquer severidade).
+    """
+    try:
+        tipo = int(tipo)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("tipo de defeito inválido") from exc
+    if tipo not in TIPOS_VALIDOS:
+        raise ValueError(f"tipo de defeito inválido: {tipo!r}. Use 1 a 20.")
+
+    sev = None if severidade is None or str(severidade).strip() == "" else _normalizar(severidade)
+    if sev == "U":
+        sev = None
+
+    if tipo in TIPOS_CLASSE:
+        if sev not in _SEVERIDADES:
+            raise ValueError(f"o defeito {tipo} exige severidade B, M ou A")
+    elif sev is not None:
+        raise ValueError(
+            f"o defeito {tipo} não tem severidade (recebido {severidade!r})"
+        )
+    return tipo, sev
+
+
+def _validar_catalogo(catalogo: dict[str, tuple[int, str | None]]) -> None:
+    """Garante cobertura 1–20 e o conjunto de severidades de cada modo."""
+    por_tipo: dict[int, set[str | None]] = {}
+    for classe, (tipo, sev) in catalogo.items():
+        validar_combinacao(tipo, sev)
+        por_tipo.setdefault(tipo, set()).add(sev)
+
+    faltando = TIPOS_VALIDOS - set(por_tipo)
+    if faltando:
+        raise ValueError(f"catálogo sem os tipos: {sorted(faltando)}")
+
+    for tipo in TIPOS_CLASSE:
+        severidades = por_tipo[tipo]
+        if severidades != set(_SEVERIDADES):
+            raise ValueError(
+                f"o tipo {tipo} deve ter B, M e A no catálogo; "
+                f"tem {sorted(str(s) for s in severidades)}"
+            )
+    for tipo in TIPOS_AUTO | TIPOS_SEM_SEVERIDADE | TIPOS_REGISTRO:
+        if por_tipo[tipo] != {None}:
+            raise ValueError(
+                f"o tipo {tipo} não deve ter severidade no catálogo; "
+                f"tem {sorted(str(s) for s in por_tipo[tipo])}"
+            )
 
 
 @lru_cache(maxsize=1)
