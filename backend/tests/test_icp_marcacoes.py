@@ -204,3 +204,78 @@ def test_marcacao_tipo_auto_sem_geometria_400(client_viagem) -> None:
         json={"placa_id": "P0001", "tipo": 2},
     )
     assert resposta.status_code == 400
+
+
+def test_marcacao_persiste_formas_bbox(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    caixa = {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.25}
+
+    resposta = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 1, "severidade": "A", "formas": [caixa]},
+    )
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["marcacao"]["formas"] == [caixa]
+
+    listagem = client.get("/api/relatorios/icp/BR-364/marcacoes").json()["marcacoes"]
+    assert listagem[0]["formas"] == [caixa]
+
+
+def test_mesma_placa_aceita_varias_caixas(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    primeira = {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}
+    segunda = {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.2}
+
+    criada = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 1, "severidade": "A", "formas": [primeira]},
+    )
+    assert criada.status_code == 200, criada.text
+
+    # Nova caixa para o mesmo defeito na mesma placa detalha a ocorrência, sem
+    # duplicar a contagem de placas afetadas.
+    anexada = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 1, "severidade": "A", "formas": [segunda]},
+    )
+    assert anexada.status_code == 200, anexada.text
+    corpo = anexada.json()
+    assert corpo["marcacao"]["formas"] == [primeira, segunda]
+    assert corpo["resultado"]["composicao"]["marcacoes_manuais"] == 1
+    ativas = client.get("/api/relatorios/icp/BR-364/marcacoes").json()["marcacoes"]
+    assert len(ativas) == 1
+
+
+def test_marcacao_forma_invalida_400(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    resposta = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={
+            "placa_id": "P0001",
+            "tipo": 1,
+            "severidade": "A",
+            "formas": [{"x": 0.8, "y": 0.1, "w": 0.5, "h": 0.2}],
+        },
+    )
+    assert resposta.status_code == 400
+
+
+def test_patch_remove_forma_mantem_marcacao(client_viagem) -> None:
+    client, _viagem, _estado = client_viagem
+    _gerar_inventario(_viagem)
+    caixa = {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}
+    criada = client.post(
+        "/api/relatorios/icp/BR-364/marcacoes",
+        json={"placa_id": "P0001", "tipo": 1, "severidade": "A", "formas": [caixa]},
+    ).json()["marcacao"]
+
+    resposta = client.patch(
+        f"/api/relatorios/icp/BR-364/marcacoes/{criada['id']}",
+        json={"formas": []},
+    )
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["marcacao"]["formas"] == []
+    assert resposta.json()["marcacao"]["ativo"] is True

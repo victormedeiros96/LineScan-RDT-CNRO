@@ -2554,10 +2554,66 @@ html.light body {
 .icp-placa-recorte {
   display: block;
   width: 100%;
-  margin: 0.5rem 0;
+  margin: 0;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   image-rendering: auto;
+}
+
+.icp-recorte-wrap {
+  position: relative;
+  margin: 0.5rem 0 0.25rem;
+  line-height: 0;
+}
+
+.icp-recorte-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  touch-action: none;
+}
+
+.icp-recorte-toolbar {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0;
+}
+
+.icp-recorte-toolbar .btn-sm.is-active {
+  background: #6366f1;
+  border-color: #6366f1;
+  color: #fff;
+}
+
+.icp-recorte-dica {
+  margin: 0 0 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.icp-formas-chips {
+  display: inline-flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+  margin-left: 0.3rem;
+}
+
+.icp-forma-chip {
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 0 0.35rem;
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.icp-forma-chip:hover {
+  border-color: #ef4444;
+  color: #ef4444;
 }
 
 .icp-placa-nav {

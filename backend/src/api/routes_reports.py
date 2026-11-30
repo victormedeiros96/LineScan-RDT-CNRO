@@ -591,6 +591,7 @@ async def criar_marcacao_icp(
             km=placa.get("km"),
             faixa=placa.get("faixa"),
             geometria=body.get("geometria"),
+            formas=body.get("formas"),
             autor=body.get("autor"),
         )
     except PermissionError as exc:
@@ -629,6 +630,7 @@ async def atualizar_marcacao_icp(
             severidade=body.get("severidade"),
             classe=body.get("classe"),
             geometria=body.get("geometria"),
+            formas=body.get("formas"),
             autor=body.get("autor"),
             total_placas=total,
         )
