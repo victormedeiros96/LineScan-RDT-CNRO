@@ -21,12 +21,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from src.services.icp_calculator import ITENS_SEM_SEVERIDADE
+from src.services.icp_config import caminho_config_icp
 
 _SEVERIDADES = ("B", "M", "A")
 _PADRAO_CLASSE = re.compile(r"^T(\d{1,2})(?:-([BMA]))?$")
-_CAMINHO_PADRAO = (
-    Path(__file__).resolve().parents[3] / "modelos" / "icp" / "config.json"
-)
 
 # Modos de rotulagem (nota ``ICP/Catálogo normativo DNIT — Rígido (ICP)``, §7).
 TIPOS_AUTO = frozenset({2, 3, 7, 12, 14})  # severidade calculada na imagem
@@ -48,7 +46,7 @@ def carregar_catalogo(
     Valida o nome da classe contra o par gravado no config e recusa entrada
     malformada ou inconsistente com um ``ValueError`` explícito.
     """
-    origem = Path(caminho) if caminho is not None else _CAMINHO_PADRAO
+    origem = Path(caminho) if caminho is not None else caminho_config_icp()
     try:
         raw = json.loads(origem.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
