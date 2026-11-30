@@ -990,6 +990,21 @@ e % de área. Calibração padrão: o frame bruto do LineScan é **4096×1024 px
 Pendente: validação contra uma **imagem real** com placa de dimensão conhecida
 (o teste atual usa o frame/alvos sintéticos).
 
+### Severidade automática pela geometria da marcação (RDT1-59)
+
+Para os tipos com severidade calculável (2, 7, 14 e 3/12), o editor envia a
+`geometria` da marcação e o backend deriva B/M/A:
+
+- `icp_severidade_geometria.severidade_por_geometria(tipo, geometria, calibracao)`;
+- schema: 2 `fissuras_area`; 7 `abertura_*`/`degrau_*` (mm ou px) + `tratada`;
+  14 `percentual_escamacao` ou áreas em px; 3/12 `pedacos` + `severidade_maioria`;
+- `px` convertido por `icp_calibracao`; limites ambíguos adotam o maior grau
+  (50 mm, 10 mm, 15% → A);
+- `icp_marcacoes.adicionar/atualizar` calcula a severidade quando ela não vem;
+  sem geometria para tipo auto → 400.
+
+Regressão: `backend/tests/test_icp_severidade_geometria.py`.
+
 ### Processamento e juntas no job do rígido (RDT1-21 / RDT1-22)
 
 O cartão **ICP** inicia o mesmo fluxo das imagens (configuração → upload →
