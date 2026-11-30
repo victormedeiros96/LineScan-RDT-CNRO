@@ -1,4 +1,4 @@
-"""Resolve o caminho de ``modelos/icp/config.json`` de forma robusta (RDT1-?).
+"""Resolve o caminho de ``modelos/icp/config.json`` de forma robusta (RDT1-60).
 
 O layout muda entre ambientes: no repositório o código fica em
 ``backend/src/services`` (o ``modelos/`` está dois níveis acima do serviço),
