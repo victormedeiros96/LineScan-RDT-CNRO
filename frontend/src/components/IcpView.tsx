@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { WheelEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent, WheelEvent } from 'react'
 import {
+  atualizarMarcacaoIcp,
   carregarAnalise,
   criarMarcacaoIcp,
   getImagemUrl,
@@ -21,6 +22,7 @@ import type { FaixaInfo, IcpPlacaDetalhe, ImagemItem } from '../services/api'
 import type {
   AnaliseResponse,
   Deteccao,
+  IcpForma,
   IcpInventario,
   IcpLaudo,
   IcpLaudoItem,
@@ -100,6 +102,21 @@ function corAmostra(amostraId: string): string {
   let hash = 0
   for (let i = 0; i < amostraId.length; i++) hash = (hash * 31 + amostraId.charCodeAt(i)) >>> 0
   return CORES_AMOSTRA[hash % CORES_AMOSTRA.length]
+}
+
+const CORES_SEVERIDADE: Record<string, string> = {
+  A: '#ef4444',
+  M: '#f59e0b',
+  B: '#10b981',
+  U: '#3b82f6',
+}
+
+function corForma(marcacao: IcpMarcacao): string {
+  return CORES_SEVERIDADE[String(marcacao.severidade).toUpperCase()] ?? '#3b82f6'
+}
+
+function clamp01(valor: number): number {
+  return Math.min(1, Math.max(0, valor))
 }
 
 interface Retangulo {
@@ -398,6 +415,9 @@ export function IcpView() {
   const tipoAuto = TIPOS_AUTO.has(tipoSelecionado)
   const [salvandoMarcacao, setSalvandoMarcacao] = useState(false)
   const [erroMarcacao, setErroMarcacao] = useState('')
+  const [modoDesenho, setModoDesenho] = useState(false)
+  const [formasRascunho, setFormasRascunho] = useState<IcpForma[]>([])
+  const [arrasto, setArrasto] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [zoom, setZoom] = useState(100)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -906,6 +926,9 @@ export function IcpView() {
     setPlacaSelecionada(id)
     setDetalhePlaca(null)
     setErroPlaca('')
+    setFormasRascunho([])
+    setArrasto(null)
+    setModoDesenho(false)
     const local = inventario?.placas.find((placa) => placa.id === id)
     if (local) {
       // Em bloco/inspeção os itens são janelas contíguas (lote_20m/intervalo_N),
@@ -1005,9 +1028,11 @@ export function IcpView() {
         tipo: tipoSelecionado,
         severidade: exigeSeveridade ? novaSeveridade : 'U',
         ...(geometria ? { geometria } : {}),
+        ...(formasRascunho.length ? { formas: formasRascunho } : {}),
       })
       mesclarMarcacoes(placaDetalhe.amostra_id, resposta.marcacoes)
       atualizarResultadoAmostra(resposta.resultado)
+      setFormasRascunho([])
     } catch (err: unknown) {
       setErroMarcacao(mensagemErro(err))
     } finally {
@@ -1027,6 +1052,7 @@ export function IcpView() {
     geoEscamacao,
     geoPedacos,
     geoSevMaioria,
+    formasRascunho,
     mesclarMarcacoes,
     atualizarResultadoAmostra,
   ])
@@ -1043,6 +1069,66 @@ export function IcpView() {
       setErroMarcacao(mensagemErro(err))
     }
   }, [viagemNome, placaDetalhe, mesclarMarcacoes, atualizarResultadoAmostra])
+
+  const formasDaPlaca = useMemo(
+    () =>
+      marcacoesDaPlaca.flatMap((marcacao) =>
+        (marcacao.formas ?? []).map((forma, indice) => ({ marcacao, forma, indice })),
+      ),
+    [marcacoesDaPlaca],
+  )
+
+  const pontoNormalizado = (
+    event: ReactPointerEvent<SVGSVGElement>,
+  ): { x: number; y: number } => {
+    const caixa = event.currentTarget.getBoundingClientRect()
+    if (caixa.width === 0 || caixa.height === 0) return { x: 0, y: 0 }
+    return {
+      x: clamp01((event.clientX - caixa.left) / caixa.width),
+      y: clamp01((event.clientY - caixa.top) / caixa.height),
+    }
+  }
+
+  const aoIniciarDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!modoDesenho) return
+    event.preventDefault()
+    const ponto = pontoNormalizado(event)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    setArrasto({ x0: ponto.x, y0: ponto.y, x1: ponto.x, y1: ponto.y })
+  }
+
+  const aoMoverDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!arrasto) return
+    const ponto = pontoNormalizado(event)
+    setArrasto({ ...arrasto, x1: ponto.x, y1: ponto.y })
+  }
+
+  const aoFinalizarDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!arrasto) return
+    const ponto = pontoNormalizado(event)
+    const x = Math.min(arrasto.x0, ponto.x)
+    const y = Math.min(arrasto.y0, ponto.y)
+    const w = Math.abs(ponto.x - arrasto.x0)
+    const h = Math.abs(ponto.y - arrasto.y0)
+    setArrasto(null)
+    if (w < 0.01 || h < 0.01) return
+    const r4 = (valor: number) => Math.round(valor * 10000) / 10000
+    setFormasRascunho((atuais) => [...atuais, { x: r4(x), y: r4(y), w: r4(w), h: r4(h) }])
+  }
+
+  const aoRemoverForma = useCallback(async (marcacao: IcpMarcacao, indice: number) => {
+    const nome = viagemNome.trim()
+    if (!nome) return
+    setErroMarcacao('')
+    const restantes = (marcacao.formas ?? []).filter((_, i) => i !== indice)
+    try {
+      const resposta = await atualizarMarcacaoIcp(nome, marcacao.id, { formas: restantes })
+      mesclarMarcacoes(marcacao.amostra, resposta.marcacoes)
+      atualizarResultadoAmostra(resposta.resultado)
+    } catch (err: unknown) {
+      setErroMarcacao(mensagemErro(err))
+    }
+  }, [viagemNome, mesclarMarcacoes, atualizarResultadoAmostra])
 
   const zoomRoda = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) return
@@ -1717,14 +1803,96 @@ export function IcpView() {
                       </p>
                       <p className="icp-placa-faixa">Faixa {placaDetalhe.faixa}</p>
                       {detalhePlaca?.recorte_disponivel ? (
-                        <img
-                          className="icp-placa-recorte"
-                          src={getIcpRecorteUrl(viagemNome.trim(), placaSelecionada)}
-                          alt={`Recorte da placa ${placaSelecionada}`}
-                          onError={() =>
-                            setErroPlaca('Recorte da placa não encontrado em disco.')
-                          }
-                        />
+                        <>
+                          <div className="icp-recorte-wrap">
+                            <img
+                              className="icp-placa-recorte"
+                              src={getIcpRecorteUrl(viagemNome.trim(), placaSelecionada)}
+                              alt={`Recorte da placa ${placaSelecionada}`}
+                              onError={() =>
+                                setErroPlaca('Recorte da placa não encontrado em disco.')
+                              }
+                            />
+                            <svg
+                              className="icp-recorte-overlay"
+                              viewBox="0 0 1 1"
+                              preserveAspectRatio="none"
+                              style={{ cursor: modoDesenho ? 'crosshair' : 'default' }}
+                              onPointerDown={aoIniciarDesenho}
+                              onPointerMove={aoMoverDesenho}
+                              onPointerUp={aoFinalizarDesenho}
+                              onPointerCancel={() => setArrasto(null)}
+                            >
+                              {formasDaPlaca.map(({ marcacao, forma, indice }) => (
+                                <rect
+                                  key={`${marcacao.id}-${indice}`}
+                                  x={forma.x}
+                                  y={forma.y}
+                                  width={forma.w}
+                                  height={forma.h}
+                                  fill={`${corForma(marcacao)}33`}
+                                  stroke={corForma(marcacao)}
+                                  strokeWidth={2}
+                                  vectorEffect="non-scaling-stroke"
+                                >
+                                  <title>
+                                    {`${marcacao.tipo} — ${DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'} (${marcacao.severidade})`}
+                                  </title>
+                                </rect>
+                              ))}
+                              {formasRascunho.map((forma, indice) => (
+                                <rect
+                                  key={`rascunho-${indice}`}
+                                  x={forma.x}
+                                  y={forma.y}
+                                  width={forma.w}
+                                  height={forma.h}
+                                  fill="rgba(99, 102, 241, 0.2)"
+                                  stroke="#6366f1"
+                                  strokeWidth={2}
+                                  strokeDasharray="5 3"
+                                  vectorEffect="non-scaling-stroke"
+                                />
+                              ))}
+                              {arrasto && (
+                                <rect
+                                  x={Math.min(arrasto.x0, arrasto.x1)}
+                                  y={Math.min(arrasto.y0, arrasto.y1)}
+                                  width={Math.abs(arrasto.x1 - arrasto.x0)}
+                                  height={Math.abs(arrasto.y1 - arrasto.y0)}
+                                  fill="rgba(99, 102, 241, 0.15)"
+                                  stroke="#6366f1"
+                                  strokeWidth={2}
+                                  strokeDasharray="5 3"
+                                  vectorEffect="non-scaling-stroke"
+                                />
+                              )}
+                            </svg>
+                          </div>
+                          <div className="icp-recorte-toolbar">
+                            <button
+                              type="button"
+                              className={`btn-sm${modoDesenho ? ' is-active' : ''}`}
+                              onClick={() => setModoDesenho((atual) => !atual)}
+                            >
+                              {modoDesenho ? 'Desenhando caixa…' : 'Desenhar caixa'}
+                            </button>
+                            {formasRascunho.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn-sm"
+                                onClick={() => setFormasRascunho([])}
+                              >
+                                Limpar rascunho ({formasRascunho.length})
+                              </button>
+                            )}
+                          </div>
+                          <p className="icp-recorte-dica">
+                            {formasRascunho.length > 0
+                              ? `${formasRascunho.length} caixa(s) no rascunho — "Marcar nesta placa" salva junto da marcação.`
+                              : 'Ative "Desenhar caixa" e arraste sobre o defeito no recorte da placa. Pode haver mais de uma caixa por placa.'}
+                          </p>
+                        </>
                       ) : (
                         <p className="icp-aviso">Placa sem recorte de imagem.</p>
                       )}
@@ -1739,6 +1907,21 @@ export function IcpView() {
                               <span>
                                 {marcacao.tipo} — {DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'} ·{' '}
                                 {marcacao.severidade}
+                                {(marcacao.formas?.length ?? 0) > 0 && (
+                                  <span className="icp-formas-chips">
+                                    {(marcacao.formas ?? []).map((_, indice) => (
+                                      <button
+                                        type="button"
+                                        key={indice}
+                                        className="icp-forma-chip"
+                                        title="Remover esta caixa"
+                                        onClick={() => aoRemoverForma(marcacao, indice)}
+                                      >
+                                        caixa {indice + 1} ×
+                                      </button>
+                                    ))}
+                                  </span>
+                                )}
                               </span>
                               <button
                                 type="button"

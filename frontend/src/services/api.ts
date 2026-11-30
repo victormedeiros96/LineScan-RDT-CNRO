@@ -9,6 +9,7 @@ import type {
   IcpInventario,
   IcpPlaca,
   IcpAmostra,
+  IcpForma,
   IcpMarcacao,
   IcpMarcacoesResponse,
   IcpMarcacaoMutacaoResponse,
@@ -391,6 +392,16 @@ export interface CriarMarcacaoIcpPayload {
   tipo: number
   severidade: string
   geometria?: Record<string, unknown>
+  formas?: IcpForma[]
+  autor?: string
+}
+
+export interface AtualizarMarcacaoIcpPayload {
+  tipo?: number
+  severidade?: string
+  classe?: string
+  geometria?: Record<string, unknown>
+  formas?: IcpForma[]
   autor?: string
 }
 
@@ -411,6 +422,18 @@ export async function criarMarcacaoIcp(
 ): Promise<IcpMarcacaoMutacaoResponse> {
   const { data } = await api.post(
     `/relatorios/icp/${encodeURIComponent(viagemNome)}/marcacoes`,
+    payload,
+  )
+  return data
+}
+
+export async function atualizarMarcacaoIcp(
+  viagemNome: string,
+  marcacaoId: string,
+  payload: AtualizarMarcacaoIcpPayload,
+): Promise<IcpMarcacaoMutacaoResponse> {
+  const { data } = await api.patch(
+    `/relatorios/icp/${encodeURIComponent(viagemNome)}/marcacoes/${encodeURIComponent(marcacaoId)}`,
     payload,
   )
   return data

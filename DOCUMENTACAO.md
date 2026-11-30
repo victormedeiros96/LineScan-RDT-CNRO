@@ -889,9 +889,13 @@ Além da ficha importada, o operador pode marcar defeitos do Anexo A **por
 placa** no painel da tela do ICP (`icp_marcacoes.py`):
 
 * a marcação guarda placa, amostra, KM, faixa, tipo (1–18), severidade (B/M/A),
-  geometria opcional, autor/data e `ativo` (remoção é *soft delete*);
+  geometria opcional, `formas` (caixas da ocorrência no recorte, RDT1-61),
+  autor/data e `ativo` (remoção é *soft delete*);
 * a densidade na amostra é `placas_afetadas / total_placas`, contando **placas
-  distintas**; a mesma placa não pode repetir o mesmo tipo/severidade (409);
+  distintas**; a mesma placa não pode repetir o mesmo tipo/severidade (409)
+  **sem** forma — enviar `formas` para um par já marcado apenas acrescenta as
+  caixas àquela marcação (a contagem de placas não muda), permitindo várias
+  caixas por placa/defeito;
 * o cálculo é sempre refeito a partir de `defeitos_ficha` **somado** às
   marcações ativas, então reimportar a ficha não apaga nem duplica a edição
   manual; cada defeito no resultado expõe `placas_afetadas_ficha` e
@@ -904,6 +908,16 @@ placa** no painel da tela do ICP (`icp_marcacoes.py`):
 API: `GET/POST /api/relatorios/icp/{viagem}/marcacoes`,
 `PATCH/DELETE .../marcacoes/{id}`. Validações: tipo/severidade inválidos (400),
 placa/amostra sem placas (400/404), duplicidade (409).
+
+Caixas da ocorrência (RDT1-61): o POST/PATCH aceitam `formas`, uma lista de
+caixas `{x, y, w, h}` **normalizadas** (0..1) em relação ao recorte da placa.
+O campo é só visual/auditoria — não altera o cálculo do ICP, que continua pela
+densidade por placa. O backend valida `0 ≤ x,y ≤ 1`, `w/h > 0` e a caixa dentro
+do recorte (400 caso contrário) e devolve `formas` no `GET /marcacoes`. `PATCH`
+com `formas: []` limpa as caixas sem remover a marcação. Na UI, a ferramenta
+"Desenhar caixa" arrasta sobre o recorte real da placa (overlay SVG), guarda as
+caixas no rascunho e salva junto de "Marcar nesta placa"; cada caixa pode ser
+removida individualmente. Regressão em `backend/tests/test_icp_marcacoes.py`.
 
 Rótulo combinado (RDT1-51): o POST/PATCH e o import CSV aceitam também a chave
 `classe` (`T4-M`), além de `tipo` + `severidade`. `icp_catalogo.resolver_defeito`
@@ -1167,7 +1181,10 @@ exportar o laudo.
 * **Editor manual** — no detalhe da placa, escolher tipo (1–18) e severidade
   (B/M/A), marcar/remover patologias e ver o ICP da amostra recalculado na hora
   (`/marcacoes`, RDT1-23). O resumo mostra a composição (defeitos da ficha ×
-  marcações manuais).
+  marcações manuais). Desde RDT1-61, "Desenhar caixa" permite arrastar uma ou
+  mais caixas (bbox) sobre o **recorte da placa**; as caixas são salvas em
+  `formas` na marcação e redesenhadas sobre o recorte, com remoção individual.
+  A cor da caixa segue a severidade (A/M/B).
 * **Exportar laudo** — `GET /api/relatorios/icp/{viagem}/exportar` devolve um
   CSV com uma linha por defeito (amostra, metadados, tipo/defeito, severidade,
   densidade, placas afetadas, VD) e as colunas de resumo (VDT, q, VDC, ICP,

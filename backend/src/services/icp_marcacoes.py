@@ -92,6 +92,47 @@ def obter(base: Path, marcacao_id: str) -> dict[str, Any] | None:
     return None
 
 
+def _validar_formas(formas: Any) -> list[dict[str, float]] | None:
+    """Valida as caixas (bbox) da ocorrência no recorte da placa (RDT1-61).
+
+    Cada caixa é ``{x, y, w, h}`` normalizada em relação ao recorte (0..1) para
+    não depender do tamanho em pixels do PNG. A forma é só visual/auditoria: não
+    entra no cálculo do ICP. ``None`` significa "não mexe"; lista vazia limpa.
+    """
+    if formas is None:
+        return None
+    if not isinstance(formas, list):
+        raise ValueError("'formas' deve ser uma lista de caixas {x,y,w,h}.")
+    validadas: list[dict[str, float]] = []
+    for indice, forma in enumerate(formas):
+        if not isinstance(forma, dict):
+            raise ValueError(f"forma {indice} inválida: esperado objeto {{x,y,w,h}}.")
+        try:
+            x = float(forma["x"])
+            y = float(forma["y"])
+            w = float(forma["w"])
+            h = float(forma["h"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"forma {indice} inválida: informe x, y, w e h numéricos."
+            ) from exc
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            raise ValueError(f"forma {indice} fora do recorte: x/y devem ficar em 0..1.")
+        if w <= 0.0 or h <= 0.0:
+            raise ValueError(f"forma {indice} degenerada: w/h devem ser maiores que zero.")
+        if x + w > 1.0001 or y + h > 1.0001:
+            raise ValueError(f"forma {indice} ultrapassa o recorte da placa.")
+        validadas.append(
+            {
+                "x": round(x, 4),
+                "y": round(y, 4),
+                "w": round(w, 4),
+                "h": round(h, 4),
+            }
+        )
+    return validadas
+
+
 def validar_defeito(tipo: int, severidade: str) -> tuple[int, str]:
     """Valida tipo (1–18) e severidade (B/M/A) contra o motor do ICP."""
     try:
@@ -291,15 +332,34 @@ def adicionar(
     km: float | None = None,
     faixa: str | None = None,
     geometria: dict[str, Any] | None = None,
+    formas: Any = None,
     autor: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     tipo, severidade = resolver_defeito(tipo=tipo, severidade=severidade, classe=classe)
     if tipo in TIPOS_AUTO and (severidade in (None, "", "U")) and geometria:
         severidade = severidade_por_geometria(tipo, geometria)
     tipo, severidade = validar_defeito(tipo, severidade)
+    formas_validadas = _validar_formas(formas)
     marcacoes = _ler(base)
     duplicada = _marcacao_ativa_duplicada(marcacoes, placa_id, tipo, severidade)
     if duplicada is not None:
+        # Mesma placa + defeito + severidade continua sendo uma única contagem
+        # (a densidade do ICP é por placa). Uma nova caixa apenas detalha a
+        # ocorrência já marcada, em vez de duplicar a contagem.
+        if formas_validadas:
+            duplicada.setdefault("formas", []).extend(formas_validadas)
+            duplicada["atualizado_por"] = autor
+            duplicada["atualizado_em"] = _agora()
+            _escrever(base, marcacoes)
+            resultado = aplicar_amostra(
+                base,
+                viagem_nome,
+                str(duplicada["amostra"]),
+                total_placas=total_placas,
+                km=int(duplicada["km"]) if duplicada.get("km") is not None else None,
+                faixa=duplicada.get("faixa"),
+            )
+            return duplicada, resultado
         raise PermissionError(
             f"A placa {placa_id} já tem o defeito {tipo} / severidade {severidade}."
         )
@@ -316,6 +376,7 @@ def adicionar(
         "severidade": severidade,
         "placas_afetadas": 1,
         "geometria": geometria,
+        "formas": formas_validadas or [],
         "origem": "manual",
         "ativo": True,
         "criado_por": autor,
@@ -347,9 +408,11 @@ def atualizar(
     severidade: str | None = None,
     classe: str | None = None,
     geometria: dict[str, Any] | None = None,
+    formas: Any = None,
     autor: str | None = None,
     total_placas: float,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    formas_validadas = _validar_formas(formas)
     marcacoes = _ler(base)
     alvo = next((item for item in marcacoes if item.get("id") == marcacao_id), None)
     if alvo is None:
@@ -383,6 +446,9 @@ def atualizar(
     alvo["severidade"] = nova_sev
     if geometria is not None:
         alvo["geometria"] = geometria
+    if formas_validadas is not None:
+        alvo["formas"] = formas_validadas
+    alvo.setdefault("formas", [])
     alvo["atualizado_por"] = autor
     alvo["atualizado_em"] = _agora()
     _escrever(base, marcacoes)

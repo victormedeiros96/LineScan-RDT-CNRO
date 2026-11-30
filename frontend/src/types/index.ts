@@ -251,6 +251,13 @@ export interface IcpInventario {
   avisos?: string[]
 }
 
+export interface IcpForma {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface IcpMarcacao {
   id: string
   viagem: string
@@ -262,6 +269,7 @@ export interface IcpMarcacao {
   severidade: string
   placas_afetadas: number
   geometria: Record<string, unknown> | null
+  formas?: IcpForma[]
   origem: string
   ativo: boolean
   criado_por: string | null
