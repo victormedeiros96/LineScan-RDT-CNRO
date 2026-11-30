@@ -387,6 +387,7 @@ export function getIcpRecorteUrl(viagemNome: string, placaId: string): string {
 
 export interface CriarMarcacaoIcpPayload {
   placa_id: string
+  classe?: string
   tipo: number
   severidade: string
   geometria?: Record<string, unknown>

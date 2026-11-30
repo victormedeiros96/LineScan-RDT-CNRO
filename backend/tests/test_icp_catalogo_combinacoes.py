@@ -14,6 +14,7 @@ from src.services.icp_catalogo import (
     TIPOS_SEM_SEVERIDADE,
     carregar_catalogo,
     resolver_classe,
+    resolver_defeito,
     validar_combinacao,
 )
 
@@ -103,3 +104,21 @@ def test_catalogo_sem_todos_os_tipos_falha(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="sem os tipos"):
         carregar_catalogo(caminho)
+
+
+def test_resolver_defeito_aceita_classe_ou_par_separado() -> None:
+    assert resolver_defeito(classe="T16-M") == (16, "M")
+    assert resolver_defeito(tipo="16", severidade="m") == (16, "M")
+    assert resolver_defeito(tipo=2, severidade="A") == (2, "A")
+    assert resolver_defeito(classe="T10") == (10, "U")
+    assert resolver_defeito(classe="T20") == (20, None)
+
+
+def test_resolver_defeito_usa_severidade_separada_no_tipo_auto() -> None:
+    assert resolver_defeito(classe="T2", severidade="A") == (2, "A")
+    assert resolver_defeito(classe="T2") == (2, None)
+
+
+def test_resolver_defeito_rejeita_classe_divergente_do_tipo() -> None:
+    with pytest.raises(ValueError, match="diverge"):
+        resolver_defeito(tipo=1, classe="T16-M")

@@ -176,3 +176,44 @@ def nome_classe(tipo: int, severidade: str | None = None) -> str:
     """Monta o rótulo canônico: ``T7`` ou ``T1-A``."""
     sev = None if severidade is None else _normalizar(severidade)
     return f"T{int(tipo)}-{sev}" if sev else f"T{int(tipo)}"
+
+
+def resolver_defeito(
+    tipo: int | str | None = None,
+    severidade: str | None = None,
+    classe: str | None = None,
+) -> tuple[int, str | None]:
+    """Normaliza a entrada do editor/import para ``(tipo, severidade)``.
+
+    Aceita a classe combinada (``T4-M``) **ou** o par separado (``tipo=4``,
+    ``severidade="M"``). ``T<tipo>`` (sem sufixo) usa a severidade separada
+    quando ela existe — é o caso dos tipos automáticos, cuja severidade é
+    calculada e chega como campo à parte. Quando classe e tipo divergem, falha
+    para não persistir um rótulo incoerente.
+    """
+    if classe is not None and str(classe).strip() != "":
+        tipo_classe, sev_classe = resolver_classe(classe)
+        if tipo is not None and int(tipo) != tipo_classe:
+            raise ValueError(
+                f"classe {classe!r} diverge do tipo informado ({tipo!r})"
+            )
+        if sev_classe is not None:
+            return tipo_classe, sev_classe
+        if tipo_classe in ITENS_SEM_SEVERIDADE:
+            return tipo_classe, "U"
+        if tipo_classe in TIPOS_REGISTRO:
+            return tipo_classe, None
+        # Tipos automáticos: a classe não traz severidade; usa a separada.
+        if severidade is not None and str(severidade).strip() not in ("", "U"):
+            sev = _normalizar(severidade)
+            if sev not in _SEVERIDADES:
+                raise ValueError(f"severidade inválida: {severidade!r}")
+            return tipo_classe, sev
+        return tipo_classe, None
+
+    try:
+        tipo_int = int(tipo)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise ValueError("tipo de defeito inválido") from exc
+    sev = None if severidade is None or str(severidade).strip() == "" else _normalizar(severidade)
+    return tipo_int, sev

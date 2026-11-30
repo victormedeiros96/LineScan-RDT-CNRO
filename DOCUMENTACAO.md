@@ -905,6 +905,16 @@ API: `GET/POST /api/relatorios/icp/{viagem}/marcacoes`,
 `PATCH/DELETE .../marcacoes/{id}`. Validações: tipo/severidade inválidos (400),
 placa/amostra sem placas (400/404), duplicidade (409).
 
+Rótulo combinado (RDT1-51): o POST/PATCH e o import CSV aceitam também a chave
+`classe` (`T4-M`), além de `tipo` + `severidade`. `icp_catalogo.resolver_defeito`
+normaliza os dois formatos para `(tipo, severidade)`; classe com sufixo manda na
+severidade, classe sem sufixo (`T2`) usa a severidade separada. O editor do ICP
+mostra o rótulo resultante e esconde o seletor de severidade nos tipos sem
+sufixo. `T<tipo>` divergente do `tipo` informado é rejeitado (400). No CSV, a
+coluna `classe` (aliases `classe_defeito`, `rotulo`, `label`) substitui
+`tipo`/`severidade`; a coluna `severidade` continua valendo para os tipos
+automáticos. Regressão em `backend/tests/test_icp_import_classe.py`.
+
 Decisões (registradas no card): marcação por placa individual agregada na
 amostra; edição manual **adicional** à ficha; autor/data em cada marcação sem
 fluxo de aprovação. Regressão em `backend/tests/test_icp_marcacoes.py`.
@@ -947,6 +957,22 @@ antes do cálculo: `U`/vazio viram "sem severidade" para 2, 3, 7, 10–12, 14, 1
 20; 1, 4, 5, 6, 8, 9, 13, 16–19 exigem `B/M/A`; o carregamento do catálogo
 confere cobertura dos tipos 1–20 e o conjunto exato de severidades de cada modo.
 Regressão em `backend/tests/test_icp_catalogo_combinacoes.py`.
+
+### Severidade de placa dividida e quebras localizadas (RDT1-56)
+
+Os defeitos **3 (placa dividida)** e **12 (quebras localizadas)** combinam o
+**nº de pedaços** com a **severidade da maioria das fissuras** (DNIT 060/2004-PRO,
+Anexo E). A 061/2004-TER define o tipo, mas não graus de severidade; a única
+definição de severidade de fissura na 060 é a do item 7 (abertura em mm e degrau).
+Adotou-se, então, que a "severidade da maioria das fissuras" usa o item 7 —
+logo 3 e 12 ficam em **auto com validação** (conferir na rotulagem).
+
+`backend/src/services/icp_severidade.py` implementa as matrizes e a fissura
+linear: `severidade_placa_dividida(pedacos, maioria)`,
+`severidade_quebras_localizadas(pedacos, maioria)`,
+`severidade_fissura_linear(abertura_mm, degrau_mm, tratada=...)` e
+`maior_severidade([...])`. Regressão em `backend/tests/test_icp_severidade.py`
+(casos conferidos à mão, célula a célula das matrizes).
 
 ### Processamento e juntas no job do rígido (RDT1-21 / RDT1-22)
 
