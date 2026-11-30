@@ -14,13 +14,12 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.services.icp_config import caminho_config_icp
+
 FRAME_LARGURA_PX = 4096
 FRAME_ALTURA_PX = 1024
 FRAME_LARGURA_M = 4.0
 FRAME_ALTURA_M = 2.0
-_CAMINHO_PADRAO = (
-    Path(__file__).resolve().parents[3] / "modelos" / "icp" / "config.json"
-)
 
 
 @dataclass(frozen=True)
@@ -99,7 +98,7 @@ def carregar_calibracao(
     override: dict[str, object] | None = None,
 ) -> Calibracao:
     """Lê o bloco ``calibracao`` do config e aplica override por viagem/faixa."""
-    origem = Path(config_path) if config_path is not None else _CAMINHO_PADRAO
+    origem = Path(config_path) if config_path is not None else caminho_config_icp()
     try:
         raw = json.loads(origem.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
