@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import json
 import re
-from tqdm.contrib.concurrent import process_map
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
+from tqdm.contrib.concurrent import process_map
 
+from src.services.icp_calibracao import aplicar_nos_metadados
 from src.utils.tipo_pista import normalizar_tipo_pista
 
 # ── Constantes hardcoded do linescan ──
@@ -293,6 +294,11 @@ def _processar_lote(
         },
         "faixas": metas_faixas,
     }
+    try:
+        meta = aplicar_nos_metadados(meta)
+    except ValueError:
+        # Config de calibração ausente não pode impedir o processamento.
+        pass
 
     meta_path = pasta_destino / f"lote_{idx:04d}_meta.json"
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
