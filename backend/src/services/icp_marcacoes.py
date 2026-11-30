@@ -32,6 +32,7 @@ from src.services.icp_calculator import (
     calcular_icp_amostra,
     valor_deduzivel,
 )
+from src.services.icp_catalogo import resolver_defeito
 
 NORMA_ICP = "DNIT 062/2004-PRO"
 ARQUIVO_MARCACOES = "icp_marcacoes.json"
@@ -283,13 +284,15 @@ def adicionar(
     placa_id: str,
     amostra: str,
     total_placas: float,
-    tipo: int,
-    severidade: str,
+    tipo: int | None = None,
+    severidade: str | None = None,
+    classe: str | None = None,
     km: float | None = None,
     faixa: str | None = None,
     geometria: dict[str, Any] | None = None,
     autor: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    tipo, severidade = resolver_defeito(tipo=tipo, severidade=severidade, classe=classe)
     tipo, severidade = validar_defeito(tipo, severidade)
     marcacoes = _ler(base)
     duplicada = _marcacao_ativa_duplicada(marcacoes, placa_id, tipo, severidade)
@@ -339,6 +342,7 @@ def atualizar(
     *,
     tipo: int | None = None,
     severidade: str | None = None,
+    classe: str | None = None,
     geometria: dict[str, Any] | None = None,
     autor: str | None = None,
     total_placas: float,
@@ -350,6 +354,8 @@ def atualizar(
     if not alvo.get("ativo", True):
         raise LookupError(f"marcação removida: {marcacao_id}")
 
+    if classe is not None and str(classe).strip() != "":
+        tipo, severidade = resolver_defeito(classe=classe)
     novo_tipo, nova_sev = validar_defeito(
         tipo if tipo is not None else int(alvo["tipo"]),
         severidade if severidade is not None else str(alvo["severidade"]),

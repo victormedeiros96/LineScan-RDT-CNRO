@@ -905,6 +905,16 @@ API: `GET/POST /api/relatorios/icp/{viagem}/marcacoes`,
 `PATCH/DELETE .../marcacoes/{id}`. Validações: tipo/severidade inválidos (400),
 placa/amostra sem placas (400/404), duplicidade (409).
 
+Rótulo combinado (RDT1-51): o POST/PATCH e o import CSV aceitam também a chave
+`classe` (`T4-M`), além de `tipo` + `severidade`. `icp_catalogo.resolver_defeito`
+normaliza os dois formatos para `(tipo, severidade)`; classe com sufixo manda na
+severidade, classe sem sufixo (`T2`) usa a severidade separada. O editor do ICP
+mostra o rótulo resultante e esconde o seletor de severidade nos tipos sem
+sufixo. `T<tipo>` divergente do `tipo` informado é rejeitado (400). No CSV, a
+coluna `classe` (aliases `classe_defeito`, `rotulo`, `label`) substitui
+`tipo`/`severidade`; a coluna `severidade` continua valendo para os tipos
+automáticos. Regressão em `backend/tests/test_icp_import_classe.py`.
+
 Decisões (registradas no card): marcação por placa individual agregada na
 amostra; edição manual **adicional** à ficha; autor/data em cada marcação sem
 fluxo de aprovação. Regressão em `backend/tests/test_icp_marcacoes.py`.

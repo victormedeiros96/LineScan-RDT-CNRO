@@ -51,6 +51,9 @@ const DEFEITO_NOMES: Record<number, string> = {
   18: 'Placa bailarina',
 }
 
+// Tipos cuja severidade vai no próprio rótulo (grupo classe da nota do catálogo).
+const TIPOS_CLASSE = new Set([1, 4, 5, 6, 8, 9, 13, 16, 17, 18])
+
 const CORES_AMOSTRA = [
   '#6366f1', '#10b981', '#f59e0b', '#ef4444', '#06b6d4',
   '#ec4899', '#8b5cf6', '#84cc16', '#f97316', '#14b8a6',
@@ -381,6 +384,8 @@ export function IcpView() {
   const [marcacoes, setMarcacoes] = useState<IcpMarcacao[]>([])
   const [novoTipo, setNovoTipo] = useState('1')
   const [novaSeveridade, setNovaSeveridade] = useState('A')
+  const tipoSelecionado = Number(novoTipo)
+  const exigeSeveridade = TIPOS_CLASSE.has(tipoSelecionado)
   const [salvandoMarcacao, setSalvandoMarcacao] = useState(false)
   const [erroMarcacao, setErroMarcacao] = useState('')
   const [zoom, setZoom] = useState(100)
@@ -967,8 +972,9 @@ export function IcpView() {
     try {
       const resposta = await criarMarcacaoIcp(nome, {
         placa_id: placaSelecionada,
-        tipo: Number(novoTipo),
-        severidade: novaSeveridade,
+        classe: exigeSeveridade ? `T${tipoSelecionado}-${novaSeveridade}` : `T${tipoSelecionado}`,
+        tipo: tipoSelecionado,
+        severidade: exigeSeveridade ? novaSeveridade : 'U',
       })
       mesclarMarcacoes(placaDetalhe.amostra_id, resposta.marcacoes)
       atualizarResultadoAmostra(resposta.resultado)
@@ -981,7 +987,8 @@ export function IcpView() {
     viagemNome,
     placaSelecionada,
     placaDetalhe,
-    novoTipo,
+    tipoSelecionado,
+    exigeSeveridade,
     novaSeveridade,
     mesclarMarcacoes,
     atualizarResultadoAmostra,
@@ -1712,14 +1719,21 @@ export function IcpView() {
                               <option key={tipo} value={tipo}>{tipo} — {nome}</option>
                             ))}
                           </select>
-                          <select
-                            value={novaSeveridade}
-                            onChange={(e) => setNovaSeveridade(e.target.value)}
-                          >
-                            <option value="A">A</option>
-                            <option value="M">M</option>
-                            <option value="B">B</option>
-                          </select>
+                          {exigeSeveridade && (
+                            <select
+                              value={novaSeveridade}
+                              onChange={(e) => setNovaSeveridade(e.target.value)}
+                            >
+                              <option value="A">A</option>
+                              <option value="M">M</option>
+                              <option value="B">B</option>
+                            </select>
+                          )}
+                          <span className="icp-classe-rotulo">
+                            {exigeSeveridade
+                              ? `T${tipoSelecionado}-${novaSeveridade}`
+                              : `T${tipoSelecionado}`}
+                          </span>
                           <button
                             type="button"
                             className="btn-sm"

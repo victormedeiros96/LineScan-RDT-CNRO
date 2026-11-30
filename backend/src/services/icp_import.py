@@ -38,6 +38,7 @@ from src.services.icp_calculator import (
     ITENS_SEM_SEVERIDADE,
     calcular_icp_amostra,
 )
+from src.services.icp_catalogo import resolver_defeito
 
 NORMA_ICP = "DNIT 062/2004-PRO"
 EXTENSOES = {".xlsx", ".xlsm", ".csv"}
@@ -308,6 +309,7 @@ _ALIASES = {
     "amostra": ("amostra", "sample", "ficha"),
     "total_placas": ("total_placas", "placas", "n_placas"),
     "tipo": ("tipo", "tipo_defeito", "defeito", "codigo"),
+    "classe": ("classe", "classe_defeito", "rotulo", "label"),
     "severidade": ("severidade", "gravidade", "grau", "severidade_grau"),
     "placas_afetadas": (
         "placas_afetadas",
@@ -351,12 +353,17 @@ def _importar_csv(arquivo: Path) -> list[dict[str, Any]]:
             raise ValueError("CSV sem cabeçalho.")
         colunas = _mapear_colunas(list(leitor.fieldnames))
 
-        for obrigatoria in ("amostra", "total_placas", "tipo"):
+        for obrigatoria in ("amostra", "total_placas"):
             if obrigatoria not in colunas:
                 raise ValueError(
                     f"CSV sem a coluna obrigatória {obrigatoria!r}. "
                     f"Colunas lidas: {leitor.fieldnames}"
                 )
+        if "tipo" not in colunas and "classe" not in colunas:
+            raise ValueError(
+                "CSV sem 'tipo' nem 'classe'. "
+                f"Colunas lidas: {leitor.fieldnames}"
+            )
 
         grupos: OrderedDict[str, dict[str, Any]] = OrderedDict()
         for numero_linha, linha in enumerate(leitor, start=2):
@@ -400,23 +407,40 @@ def _importar_csv(arquivo: Path) -> list[dict[str, Any]]:
                     f"Amostra {amostra!r}: total_placas divergente entre linhas."
                 )
 
-            tipo = _inteiro(linha.get(colunas["tipo"]))
+            classe = (
+                _texto(linha.get(colunas["classe"])) if "classe" in colunas else None
+            )
+            sev_csv = (
+                _texto(linha.get(colunas["severidade"]))
+                if "severidade" in colunas
+                else None
+            )
+            if classe is not None:
+                try:
+                    tipo, severidade = resolver_defeito(
+                        severidade=sev_csv, classe=classe
+                    )
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Linha {numero_linha}: classe inválida ({classe!r}): {exc}"
+                    ) from exc
+            else:
+                tipo = _inteiro(linha.get(colunas["tipo"]))
+                severidade = sev_csv
+
             if tipo is None or tipo not in DEFEITOS:
                 raise ValueError(
                     f"Linha {numero_linha}: tipo de defeito inválido "
-                    f"({linha.get(colunas['tipo'])!r})."
+                    f"({tipo!r})."
                 )
-            severidade = (
-                _texto(linha.get(colunas["severidade"])) if "severidade" in colunas else None
-            )
             if tipo in ITENS_SEM_SEVERIDADE:
                 severidade = "U"
-            elif severidade is None:
+            elif severidade is None or str(severidade).upper() not in {"A", "M", "B"}:
                 raise ValueError(
                     f"Linha {numero_linha}: defeito {tipo} exige severidade A/M/B."
                 )
             else:
-                severidade = severidade.upper()
+                severidade = str(severidade).upper()
 
             densidade = (
                 _numero(linha.get(colunas["densidade"]))
