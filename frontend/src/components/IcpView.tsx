@@ -53,6 +53,8 @@ const DEFEITO_NOMES: Record<number, string> = {
 
 // Tipos cuja severidade vai no próprio rótulo (grupo classe da nota do catálogo).
 const TIPOS_CLASSE = new Set([1, 4, 5, 6, 8, 9, 13, 16, 17, 18])
+// Tipos cuja severidade é calculada pela geometria da marcação.
+const TIPOS_AUTO = new Set([2, 3, 7, 12, 14])
 
 const CORES_AMOSTRA = [
   '#6366f1', '#10b981', '#f59e0b', '#ef4444', '#06b6d4',
@@ -384,8 +386,16 @@ export function IcpView() {
   const [marcacoes, setMarcacoes] = useState<IcpMarcacao[]>([])
   const [novoTipo, setNovoTipo] = useState('1')
   const [novaSeveridade, setNovaSeveridade] = useState('A')
+  const [geoFissuras, setGeoFissuras] = useState('')
+  const [geoAbertura, setGeoAbertura] = useState('')
+  const [geoDegrau, setGeoDegrau] = useState('')
+  const [geoTratada, setGeoTratada] = useState(false)
+  const [geoEscamacao, setGeoEscamacao] = useState('')
+  const [geoPedacos, setGeoPedacos] = useState('')
+  const [geoSevMaioria, setGeoSevMaioria] = useState('B')
   const tipoSelecionado = Number(novoTipo)
   const exigeSeveridade = TIPOS_CLASSE.has(tipoSelecionado)
+  const tipoAuto = TIPOS_AUTO.has(tipoSelecionado)
   const [salvandoMarcacao, setSalvandoMarcacao] = useState(false)
   const [erroMarcacao, setErroMarcacao] = useState('')
   const [zoom, setZoom] = useState(100)
@@ -969,12 +979,32 @@ export function IcpView() {
     if (!nome || !placaSelecionada || !placaDetalhe) return
     setSalvandoMarcacao(true)
     setErroMarcacao('')
+    const numero = (valor: string): number | undefined =>
+      valor.trim() === '' ? undefined : Number(valor)
+    let geometria: Record<string, unknown> | undefined
+    if (tipoSelecionado === 2) {
+      geometria = { fissuras_area: numero(geoFissuras) }
+    } else if (tipoSelecionado === 7) {
+      geometria = {
+        abertura_mm: numero(geoAbertura),
+        degrau_mm: numero(geoDegrau) ?? 0,
+        tratada: geoTratada,
+      }
+    } else if (tipoSelecionado === 14) {
+      geometria = { percentual_escamacao: numero(geoEscamacao) }
+    } else if (tipoSelecionado === 3 || tipoSelecionado === 12) {
+      geometria = {
+        pedacos: numero(geoPedacos),
+        severidade_maioria: geoSevMaioria,
+      }
+    }
     try {
       const resposta = await criarMarcacaoIcp(nome, {
         placa_id: placaSelecionada,
         classe: exigeSeveridade ? `T${tipoSelecionado}-${novaSeveridade}` : `T${tipoSelecionado}`,
         tipo: tipoSelecionado,
         severidade: exigeSeveridade ? novaSeveridade : 'U',
+        ...(geometria ? { geometria } : {}),
       })
       mesclarMarcacoes(placaDetalhe.amostra_id, resposta.marcacoes)
       atualizarResultadoAmostra(resposta.resultado)
@@ -990,6 +1020,13 @@ export function IcpView() {
     tipoSelecionado,
     exigeSeveridade,
     novaSeveridade,
+    geoFissuras,
+    geoAbertura,
+    geoDegrau,
+    geoTratada,
+    geoEscamacao,
+    geoPedacos,
+    geoSevMaioria,
     mesclarMarcacoes,
     atualizarResultadoAmostra,
   ])
@@ -1719,6 +1756,73 @@ export function IcpView() {
                               <option key={tipo} value={tipo}>{tipo} — {nome}</option>
                             ))}
                           </select>
+                          {tipoAuto && tipoSelecionado === 2 && (
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="Nº fissuras na área"
+                              value={geoFissuras}
+                              onChange={(e) => setGeoFissuras(e.target.value)}
+                            />
+                          )}
+                          {tipoAuto && tipoSelecionado === 7 && (
+                            <>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.1"
+                                placeholder="Abertura (mm)"
+                                value={geoAbertura}
+                                onChange={(e) => setGeoAbertura(e.target.value)}
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.1"
+                                placeholder="Degrau (mm)"
+                                value={geoDegrau}
+                                onChange={(e) => setGeoDegrau(e.target.value)}
+                              />
+                              <label className="icp-geo-tratada">
+                                <input
+                                  type="checkbox"
+                                  checked={geoTratada}
+                                  onChange={(e) => setGeoTratada(e.target.checked)}
+                                />
+                                Tratada
+                              </label>
+                            </>
+                          )}
+                          {tipoAuto && tipoSelecionado === 14 && (
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.1"
+                              placeholder="Escamação (%)"
+                              value={geoEscamacao}
+                              onChange={(e) => setGeoEscamacao(e.target.value)}
+                            />
+                          )}
+                          {tipoAuto && (tipoSelecionado === 3 || tipoSelecionado === 12) && (
+                            <>
+                              <input
+                                type="number"
+                                min="2"
+                                placeholder="Nº pedaços"
+                                value={geoPedacos}
+                                onChange={(e) => setGeoPedacos(e.target.value)}
+                              />
+                              <select
+                                value={geoSevMaioria}
+                                onChange={(e) => setGeoSevMaioria(e.target.value)}
+                              >
+                                <option value="B">Maioria B</option>
+                                <option value="M">Maioria M</option>
+                                <option value="A">Maioria A</option>
+                              </select>
+                            </>
+                          )}
                           {exigeSeveridade && (
                             <select
                               value={novaSeveridade}
