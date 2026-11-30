@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +22,10 @@ class ModelConfig(BaseModel):
     cores: dict[str, str] = Field(default_factory=dict, description="Cor hex por classe")
     input_shape: list[int] = Field(default=[1, 3, 640, 640])
     area_minima: dict[str, int] = Field(default_factory=dict, description="Área mínima em pixels por classe")
+    catalogo: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Catálogo de classes do ICP: rótulo -> {tipo, severidade}",
+    )
 
 
 class ModeloInfo(BaseModel):

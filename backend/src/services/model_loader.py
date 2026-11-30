@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 import json
+from pathlib import Path
 
 from src.models.project import ModelConfig, ModeloInfo
 
@@ -40,6 +40,7 @@ def listar_modelos(modelos_dir: Path) -> list[ModeloInfo]:
         raw.setdefault("cores", {})
         raw.setdefault("input_shape", [1, 3, 640, 640])
         raw.setdefault("area_minima", {})
+        raw.setdefault("catalogo", {})
 
         cfg = ModelConfig(**raw)
         modelos.append(ModeloInfo(tipo=tipo, pasta=pasta, config=cfg))
