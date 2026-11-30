@@ -974,6 +974,22 @@ linear: `severidade_placa_dividida(pedacos, maioria)`,
 `maior_severidade([...])`. Regressão em `backend/tests/test_icp_severidade.py`
 (casos conferidos à mão, célula a célula das matrizes).
 
+### Calibração pixel→mm do ICP (RDT1-53)
+
+A severidade automática de 2, 7 e 14 depende de mm: abertura de fissura (12/50 mm)
+e % de área. Calibração padrão: o frame bruto do LineScan é **4096×1024 px = 4×2 m**
+(`mm_por_px_x = 0.9766`, `mm_por_px_y = 1.9531`), configurável no bloco
+`calibracao` de `modelos/icp/config.json`.
+
+`backend/src/services/icp_calibracao.py`:
+`calibrar_por_frame`, `calibrar_por_dimensao(pixels, mm)`,
+`carregar_calibracao(config, override)` (override por viagem/faixa) e
+`aplicar_nos_metadados(meta)`. O `lote_*_meta.json` passa a incluir o bloco
+`calibracao`. Regressão em `backend/tests/test_icp_calibracao.py`.
+
+Pendente: validação contra uma **imagem real** com placa de dimensão conhecida
+(o teste atual usa o frame/alvos sintéticos).
+
 ### Processamento e juntas no job do rígido (RDT1-21 / RDT1-22)
 
 O cartão **ICP** inicia o mesmo fluxo das imagens (configuração → upload →

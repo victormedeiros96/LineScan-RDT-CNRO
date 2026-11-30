@@ -6,6 +6,12 @@
   "cores": {},
   "input_shape": [1, 3, 640, 640],
   "area_minima": {},
+  "calibracao": {
+    "largura_frame_px": 4096,
+    "altura_frame_px": 1024,
+    "largura_frame_m": 4.0,
+    "altura_frame_m": 2.0
+  },
   "catalogo": {
     "T1-B": {"tipo": 1, "severidade": "B"},
     "T1-M": {"tipo": 1, "severidade": "M"},
