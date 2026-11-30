@@ -914,6 +914,34 @@ placas; com **4,10 m** gera 29 placas (`backend/tests/test_icp_placas.py`). A
 validação por juntas cobre vãos variáveis na mesma viagem (5,12 / 5,10 / 4,78 /
 5,50 m), confirmando que o tamanho não é fixo (`gerar_placas_por_juntas`).
 
+### Catálogo de classes de defeitos do ICP (RDT1-50)
+
+O fluxo de rotulagem é **manual-first**. O catálogo traduz o rótulo usado na
+imagem/planilha para o par `(tipo, severidade)` consumido por
+`icp_calculator`. Ele fica em `modelos/icp/config.json`, chave `catalogo`:
+
+```json
+"catalogo": {
+  "T1-B": {"tipo": 1, "severidade": "B"},
+  "T16-M": {"tipo": 16, "severidade": "M"},
+  "T2": {"tipo": 2, "severidade": null}
+}
+```
+
+Convenção (nota `ICP/Catálogo normativo DNIT — Rígido (ICP)`):
+
+* `T<tipo>` — grupo automático: severidade calculada na imagem (2, 3, 7, 12, 14)
+  e tipos sem severidade (10, 11, 15); registro (20);
+* `T<tipo>-<severidade>` — severidade vai no rótulo (1, 4, 5, 6, 8, 9, 13, 16,
+  17, 18, 19), conforme DNIT 060/2004-PRO, Anexo E.
+
+`backend/src/services/icp_catalogo.py` lê o config e valida o par gravado:
+`carregar_catalogo()`, `resolver_classe("T16-M") -> (16, "M")`,
+`nome_classe(16, "M") -> "T16-M"`. Rótulo desconhecido ou config inconsistente
+levanta `ValueError` explícito. O `ModelConfig` expõe `catalogo`, então
+`listar_modelos()` também entrega o catálogo. Regressão em
+`backend/tests/test_icp_catalogo.py`.
+
 ### Processamento e juntas no job do rígido (RDT1-21 / RDT1-22)
 
 O cartão **ICP** inicia o mesmo fluxo das imagens (configuração → upload →
