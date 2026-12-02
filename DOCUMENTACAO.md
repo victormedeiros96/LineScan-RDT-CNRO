@@ -915,9 +915,12 @@ O campo é só visual/auditoria — não altera o cálculo do ICP, que continua 
 densidade por placa. O backend valida `0 ≤ x,y ≤ 1`, `w/h > 0` e a caixa dentro
 do recorte (400 caso contrário) e devolve `formas` no `GET /marcacoes`. `PATCH`
 com `formas: []` limpa as caixas sem remover a marcação. Na UI, a ferramenta
-"Desenhar caixa" arrasta sobre o recorte real da placa (overlay SVG), guarda as
-caixas no rascunho e salva junto de "Marcar nesta placa"; cada caixa pode ser
-removida individualmente. Regressão em `backend/tests/test_icp_marcacoes.py`.
+"Desenhar caixa" arrasta sobre a **imagem da visão padrão** (bloco/faixa/inspeção),
+com a placa selecionada; o retângulo é convertido para as coordenadas
+normalizadas do recorte da placa (que é o bbox da placa), guardado no rascunho e
+salvo junto de "Marcar nesta placa". As caixas são redesenhadas sobre a visão
+padrão (e no recorte como prévia somente leitura) e cada caixa pode ser removida
+individualmente. Regressão em `backend/tests/test_icp_marcacoes.py`.
 
 Rótulo combinado (RDT1-51): o POST/PATCH e o import CSV aceitam também a chave
 `classe` (`T4-M`), além de `tipo` + `severidade`. `icp_catalogo.resolver_defeito`
@@ -1182,9 +1185,10 @@ exportar o laudo.
   (B/M/A), marcar/remover patologias e ver o ICP da amostra recalculado na hora
   (`/marcacoes`, RDT1-23). O resumo mostra a composição (defeitos da ficha ×
   marcações manuais). Desde RDT1-61, "Desenhar caixa" permite arrastar uma ou
-  mais caixas (bbox) sobre o **recorte da placa**; as caixas são salvas em
-  `formas` na marcação e redesenhadas sobre o recorte, com remoção individual.
-  A cor da caixa segue a severidade (A/M/B).
+  mais caixas (bbox) sobre a **imagem da visão padrão**, com a placa selecionada
+  (não na miniatura do recorte); as caixas são salvas em `formas` na marcação e
+  redesenhadas sobre a visão padrão (e como prévia no recorte), com remoção
+  individual. A cor da caixa segue a severidade (A/M/B).
 * **Exportar laudo** — `GET /api/relatorios/icp/{viagem}/exportar` devolve um
   CSV com uma linha por defeito (amostra, metadados, tipo/defeito, severidade,
   densidade, placas afetadas, VD) e as colunas de resumo (VDT, q, VDC, ICP,
