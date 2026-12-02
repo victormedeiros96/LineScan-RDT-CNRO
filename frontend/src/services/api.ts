@@ -13,6 +13,8 @@ import type {
   IcpMarcacao,
   IcpMarcacoesResponse,
   IcpMarcacaoMutacaoResponse,
+  IcpPremarcacao,
+  IcpPremarcacoesResponse,
   IcpLaudo,
 } from '../types'
 
@@ -445,6 +447,49 @@ export async function removerMarcacaoIcp(
 ): Promise<IcpMarcacaoMutacaoResponse> {
   const { data } = await api.delete(
     `/relatorios/icp/${encodeURIComponent(viagemNome)}/marcacoes/${encodeURIComponent(marcacaoId)}`,
+  )
+  return data
+}
+
+export async function listarPremarcacoesIcp(
+  viagemNome: string,
+): Promise<IcpPremarcacoesResponse> {
+  const { data } = await api.get<IcpPremarcacoesResponse>(
+    `/relatorios/icp/${encodeURIComponent(viagemNome)}/premarcacoes`,
+  )
+  return data
+}
+
+export async function atualizarPremarcacaoIcp(
+  viagemNome: string,
+  premarcacaoId: string,
+  payload: { tipo?: number; severidade?: string },
+): Promise<{ status: string; premarcacao: IcpPremarcacao }> {
+  const { data } = await api.patch(
+    `/relatorios/icp/${encodeURIComponent(viagemNome)}/premarcacoes/${encodeURIComponent(premarcacaoId)}`,
+    payload,
+  )
+  return data
+}
+
+export async function confirmarPremarcacaoIcp(
+  viagemNome: string,
+  premarcacaoId: string,
+  autor?: string,
+): Promise<{ status: string; premarcacao: IcpPremarcacao; resultado: IcpResultado | null }> {
+  const { data } = await api.post(
+    `/relatorios/icp/${encodeURIComponent(viagemNome)}/premarcacoes/${encodeURIComponent(premarcacaoId)}/confirmar`,
+    { autor },
+  )
+  return data
+}
+
+export async function descartarPremarcacaoIcp(
+  viagemNome: string,
+  premarcacaoId: string,
+): Promise<{ status: string; premarcacao: IcpPremarcacao }> {
+  const { data } = await api.post(
+    `/relatorios/icp/${encodeURIComponent(viagemNome)}/premarcacoes/${encodeURIComponent(premarcacaoId)}/descartar`,
   )
   return data
 }

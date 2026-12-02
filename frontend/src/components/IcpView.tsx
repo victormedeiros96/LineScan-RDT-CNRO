@@ -6,8 +6,11 @@ import type {
 } from 'react'
 import {
   atualizarMarcacaoIcp,
+  atualizarPremarcacaoIcp,
   carregarAnalise,
+  confirmarPremarcacaoIcp,
   criarMarcacaoIcp,
+  descartarPremarcacaoIcp,
   getImagemUrl,
   getIcpExportUrl,
   getIcpLaudoCsvUrl,
@@ -16,6 +19,7 @@ import {
   listarFaixas,
   listarIcp,
   listarMarcacoesIcp,
+  listarPremarcacoesIcp,
   obterLaudoIcp,
   obterPlacasIcp,
   removerMarcacaoIcp,
@@ -30,6 +34,7 @@ import type {
   IcpLaudoItem,
   IcpMarcacao,
   IcpPlaca,
+  IcpPremarcacao,
   IcpResultado,
 } from '../types'
 import { useAppStore } from '../store'
@@ -498,6 +503,9 @@ export function IcpView() {
   const [placaSelecionada, setPlacaSelecionada] = useState<string | null>(null)
   const [marcacaoSelecionada, setMarcacaoSelecionada] = useState<string | null>(null)
   const [marcacoes, setMarcacoes] = useState<IcpMarcacao[]>([])
+  const [premarcacoes, setPremarcacoes] = useState<IcpPremarcacao[]>([])
+  const [premarcacoesRegistros, setPremarcacoesRegistros] = useState<IcpPremarcacao[]>([])
+  const [revisandoPremarcacao, setRevisandoPremarcacao] = useState<string | null>(null)
   const [novoTipo, setNovoTipo] = useState('1')
   const [novaSeveridade, setNovaSeveridade] = useState('A')
   const [geoFissuras, setGeoFissuras] = useState('')
@@ -916,7 +924,7 @@ export function IcpView() {
       setResultados(lista)
       setFaixas(faixasViagem)
 
-      const [inv, analiseViagem, marcacoesViagem, laudoViagem] = await Promise.all([
+      const [inv, analiseViagem, marcacoesViagem, laudoViagem, premarcacoesViagem] = await Promise.all([
         obterPlacasIcp(limpo).catch((err: unknown) => {
           if (statusErro(err) === 404) return null
           throw err
@@ -924,11 +932,14 @@ export function IcpView() {
         carregarAnalise(limpo).catch(() => null),
         listarMarcacoesIcp(limpo).catch(() => [] as IcpMarcacao[]),
         obterLaudoIcp(limpo).catch(() => null),
+        listarPremarcacoesIcp(limpo).catch(() => ({ premarcacoes: [], registros: [] })),
       ])
       setInventario(inv)
       setAnalise(analiseViagem)
       setMarcacoes(marcacoesViagem)
       setLaudo(laudoViagem)
+      setPremarcacoes(premarcacoesViagem.premarcacoes ?? [])
+      setPremarcacoesRegistros(premarcacoesViagem.registros ?? [])
       if (lista.length === 0) {
         setAviso('Nenhum resultado de ICP persistido. Importe a ficha de inspeção para calcular.')
       }
@@ -938,6 +949,45 @@ export function IcpView() {
       setCarregando(false)
     }
   }, [])
+
+  const recarregarRevisao = useCallback(async (nome: string) => {
+    const [prem, marc, lista] = await Promise.all([
+      listarPremarcacoesIcp(nome).catch(() => ({ premarcacoes: [], registros: [] })),
+      listarMarcacoesIcp(nome).catch(() => [] as IcpMarcacao[]),
+      listarIcp(nome).catch(() => [] as IcpResultado[]),
+    ])
+    setPremarcacoes(prem.premarcacoes ?? [])
+    setPremarcacoesRegistros(prem.registros ?? [])
+    setMarcacoes(marc)
+    setResultados(lista)
+  }, [])
+
+  const revisarPremarcacao = useCallback(async (id: string, acao: 'confirmar' | 'descartar') => {
+    const nome = viagemNome.trim()
+    if (!nome) return
+    setRevisandoPremarcacao(id)
+    setErroMarcacao('')
+    try {
+      if (acao === 'confirmar') await confirmarPremarcacaoIcp(nome, id)
+      else await descartarPremarcacaoIcp(nome, id)
+      await recarregarRevisao(nome)
+    } catch (err: unknown) {
+      setErroMarcacao(mensagemErro(err))
+    } finally {
+      setRevisandoPremarcacao(null)
+    }
+  }, [viagemNome, recarregarRevisao])
+
+  const editarPremarcacao = useCallback(async (id: string, payload: { tipo?: number; severidade?: string }) => {
+    const nome = viagemNome.trim()
+    if (!nome) return
+    try {
+      await atualizarPremarcacaoIcp(nome, id, payload)
+      await recarregarRevisao(nome)
+    } catch (err: unknown) {
+      setErroMarcacao(mensagemErro(err))
+    }
+  }, [viagemNome, recarregarRevisao])
 
   const aoImportar = useCallback(async (file: File) => {
     const nome = viagemNome.trim()
@@ -1081,6 +1131,14 @@ export function IcpView() {
   const marcacoesAtivas = useMemo(
     () => marcacoes.filter((item) => item.ativo !== false),
     [marcacoes],
+  )
+
+  const premarcacoesPendentes = useMemo(
+    () =>
+      [...premarcacoes, ...premarcacoesRegistros].filter(
+        (item) => item.status === 'pendente',
+      ),
+    [premarcacoes, premarcacoesRegistros],
   )
 
   const marcacoesNaImagem = useMemo(() => {
@@ -1707,6 +1765,86 @@ export function IcpView() {
         {aviso && <p className="icp-aviso">{aviso}</p>}
         {mensagemImport && <p className="icp-sucesso">{mensagemImport}</p>}
       </div>
+
+      {premarcacoesPendentes.length > 0 && (
+        <div className="card" style={{ marginBottom: 16, padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong>Pré-marcações automáticas ({premarcacoesPendentes.length} pendentes)</strong>
+            <span style={{ fontSize: 12, opacity: 0.7 }}>Revise antes de entrar no ICP</span>
+          </div>
+          {erroMarcacao && <p className="icp-erro">{erroMarcacao}</p>}
+          <div style={{ overflowX: 'auto' }}>
+            <table className="icp-tabela">
+              <thead>
+                <tr>
+                  <th>Placa</th>
+                  <th>Amostra</th>
+                  <th>KM</th>
+                  <th>Defeito</th>
+                  <th>Confiança</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {premarcacoesPendentes.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.placa_id}</td>
+                    <td>{item.amostra_id ?? '-'}</td>
+                    <td>{item.km != null ? item.km.toFixed(3) : '-'}</td>
+                    <td>
+                      {item.dedutivel ? (
+                        <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <select
+                            value={item.tipo}
+                            onChange={(e) => editarPremarcacao(item.id, { tipo: Number(e.target.value) })}
+                          >
+                            <option value={8}>T8 Grande reparo</option>
+                            <option value={9}>T9 Pequeno reparo</option>
+                          </select>
+                          <select
+                            value={item.severidade ?? 'B'}
+                            onChange={(e) => editarPremarcacao(item.id, { severidade: e.target.value })}
+                          >
+                            <option value="B">B</option>
+                            <option value="M">M</option>
+                            <option value="A">A</option>
+                          </select>
+                          {item.severidade_pendente && <span title="Severidade sugerida; confirme">*</span>}
+                        </span>
+                      ) : (
+                        <span>T20 Buraco (registro, não dedutível)</span>
+                      )}
+                    </td>
+                    <td>
+                      {typeof item.confianca?.classificador === 'number'
+                        ? item.confianca.classificador.toFixed(2)
+                        : '-'}
+                    </td>
+                    <td>
+                      <span style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-success"
+                          disabled={revisandoPremarcacao === item.id}
+                          onClick={() => revisarPremarcacao(item.id, 'confirmar')}
+                        >
+                          {revisandoPremarcacao === item.id ? '...' : 'Confirmar'}
+                        </button>
+                        <button
+                          className="btn"
+                          disabled={revisandoPremarcacao === item.id}
+                          onClick={() => revisarPremarcacao(item.id, 'descartar')}
+                        >
+                          Descartar
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {resumo && (
         <div className="icp-resumo-grid">

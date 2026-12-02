@@ -15,6 +15,7 @@ from src.services import (
     icp_laudo,
     icp_marcacoes,
     icp_placas,
+    icp_premarcacoes,
     icp_trecho,
     resultado_store,
 )
@@ -673,6 +674,90 @@ async def remover_marcacao_icp(
         "marcacao": marcacao,
         "resultado": resultado,
         "marcacoes": icp_marcacoes.listar(base, str(marcacao["amostra"])),
+    }
+
+
+@router.get("/icp/{viagem_nome}/premarcacoes")
+async def listar_premarcacoes_icp(
+    viagem_nome: str,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Pré-marcações automáticas pendentes/revisadas da viagem (RDT1-67)."""
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    payload = icp_premarcacoes.carregar_premarcacoes(base)
+    if payload is None:
+        return {"viagem": base.name, "premarcacoes": [], "registros": [], "resumo": None}
+    return {"viagem": base.name, **payload}
+
+
+@router.patch("/icp/{viagem_nome}/premarcacoes/{premarcacao_id}")
+async def atualizar_premarcacao_icp(
+    viagem_nome: str,
+    premarcacao_id: str,
+    body: dict,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Edita tipo/severidade de uma pré-marcação pendente (antes de confirmar)."""
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    try:
+        item = icp_premarcacoes.editar(
+            base,
+            premarcacao_id,
+            tipo=body.get("tipo"),
+            severidade=body.get("severidade"),
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"status": "ok", "premarcacao": item}
+
+
+@router.post("/icp/{viagem_nome}/premarcacoes/{premarcacao_id}/descartar")
+async def descartar_premarcacao_icp(
+    viagem_nome: str,
+    premarcacao_id: str,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Descarta uma pré-marcação (não entra no ICP)."""
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    try:
+        item = icp_premarcacoes.descartar(base, premarcacao_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"status": "ok", "premarcacao": item}
+
+
+@router.post("/icp/{viagem_nome}/premarcacoes/{premarcacao_id}/confirmar")
+async def confirmar_premarcacao_icp(
+    viagem_nome: str,
+    premarcacao_id: str,
+    body: dict | None = None,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Confirma uma pré-marcação e recalcula a amostra (se dedutível)."""
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    try:
+        item, resultado = icp_premarcacoes.confirmar(
+            base, base.name, premarcacao_id, autor=(body or {}).get("autor")
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "status": "ok",
+        "premarcacao": item,
+        "resultado": resultado,
+        "premarcacoes": icp_premarcacoes.carregar_premarcacoes(base),
     }
 
 
