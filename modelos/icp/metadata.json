@@ -1,0 +1,68 @@
+{
+  "nome": "patologia_v1",
+  "versao": "1.0.0",
+  "data": "2026-12-02",
+  "tarefa": "deteccao de patologia + classificacao do crop",
+  "classes_detector": [
+    "patologia"
+  ],
+  "classes_classificador": [
+    "otherwise",
+    "panela",
+    "remendo"
+  ],
+  "entrada": "imagem BGR; treino com 2048x2048 (varredura de pavimento rigido)",
+  "detector": {
+    "arquivos": [
+      "weights/yolo26n_patologia_v1.pt",
+      "weights/yolo26n_patologia_v1.onnx"
+    ],
+    "imgsz": 1024,
+    "conf": 0.4,
+    "nms_iou": 0.5,
+    "supressao_aninhados": {
+      "ios": 0.5,
+      "area_ratio": 0.6
+    },
+    "metricas": {
+      "mAP50": 0.889,
+      "mAP50_95": 0.668,
+      "F1_conf0.40": 0.838,
+      "F1_conf0.50": 0.844
+    },
+    "params_m": 2.53,
+    "gflops": 5.4
+  },
+  "classificador": {
+    "arquivos": [
+      "weights/yolo26n_cls_patologia_v1.pt",
+      "weights/yolo26n_cls_patologia_v1.onnx"
+    ],
+    "imgsz": 224,
+    "crop_rule": "quadrado centrado, lado=1.5*max(w,h)",
+    "top1": 0.839,
+    "f1_por_classe": {
+      "remendo": 0.902,
+      "panela": 0.618,
+      "otherwise": 0.71
+    },
+    "params_m": 1.53,
+    "gflops": 3.2
+  },
+  "pipeline_ponta_a_ponta": {
+    "acuracia_tipo_nos_TP": 0.914,
+    "remendo": 0.944,
+    "panela": 0.5
+  },
+  "dados_treino": {
+    "detector": "1411 imgs / 2390 objetos",
+    "classificador": "2021 imgs / 4 classes (3 na v1)",
+    "val_fixo": "124 imgs / 210 objetos (tasks 663/664/667)"
+  },
+  "checksums": {
+    "yolo26n_cls_patologia_v1.onnx": "022b3a3025c5366e445c4e9d47601c98d034a70ab9a6de87b433aa725b13173e",
+    "yolo26n_cls_patologia_v1.pt": "fa1998c43f3588135d876c529de85b1a853953ceaa5e54070841b84ede9795bf",
+    "yolo26n_patologia_v1.onnx": "5f626bd96c4fa40a43cee8be5a20e00c846daaa9f8d6f42d4ea0645db2a469b3",
+    "yolo26n_patologia_v1.pt": "9f076fbf84e2fbfe1e23a88a1643d6ae91dce1c669c481c94b47c70af5d6d0d6"
+  }
+}

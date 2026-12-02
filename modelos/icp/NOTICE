@@ -1,0 +1,39 @@
+# NOTICE — modelos de patologia do pavimento rígido (patologia_v1)
+
+Estes pesos e documentos foram **vendorizados** (copiados) para este repositório
+a partir de `github.com/victormedeiros96/patologia-pavimento-v1` (tag/versão
+1.0.0, data 2026-12-02). O repositório de origem **não é dependência** e pode ser
+removido sem afetar este projeto.
+
+## Origem
+
+- Projeto: patologia-pavimento-v1
+- Origem: https://github.com/victormedeiros96/patologia-pavimento-v1
+- Versão: 1.0.0
+- Tarefa: detecção de patologia (bbox) + classificação do crop
+- Autoria dos pesos: equipe do projeto RDT01 (victormedeiros96)
+
+## Arquivos vendorizados
+
+| Arquivo | sha256 |
+| --- | --- |
+| `yolo26n_patologia_v1.pt` (detector) | `9f076fbf84e2fbfe1e23a88a1643d6ae91dce1c669c481c94b47c70af5d6d0d6` |
+| `yolo26n_cls_patologia_v1.pt` (classificador) | `fa1998c43f3588135d876c529de85b1a853953ceaa5e54070841b84ede9795bf` |
+| `metadata.json` | (métricas, parâmetros e checksums originais) |
+| `docs/*.md` | documentação original (patologia, modelo, inferência) |
+
+Os arquivos `.onnx` originais **não** foram vendorizados: a inferência usa
+Ultralytics com `.pt`, já presente nas dependências do backend.
+
+## Licença
+
+- O **código de inferência** (Ultralytics YOLO) é distribuído sob **AGPL-3.0**.
+  O uso neste projeto deve respeitar essa licença.
+- Os **pesos** e a documentação de `patologia_v1` pertencem ao projeto RDT01 e
+  são aqui redistribuídos como parte do mesmo produto.
+
+## Código do pipeline
+
+O código do pipeline (detector + supressão de caixas aninhadas + crop 1,5× +
+classificador) foi portado para `backend/src/services/patologia_v1/`, adaptado
+para carregar os modelos via `ModelManager` (RDT1-16).
