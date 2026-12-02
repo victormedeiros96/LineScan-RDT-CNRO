@@ -8,7 +8,14 @@ from rq import get_current_job
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.config import get_settings
-from src.services import icp_juntas, icp_patologia, icp_placas, job_store, viagem_store
+from src.services import (
+    icp_juntas,
+    icp_patologia,
+    icp_placas,
+    icp_premarcacoes,
+    job_store,
+    viagem_store,
+)
 from src.services.image_processor import processar_pasta
 from src.services.inference_pipeline import InferencePipeline
 from src.services.model_loader import listar_modelos
@@ -279,6 +286,8 @@ def _processar_placas_icp(
 
     avisos = list(inventario.get("avisos") or [])
     patologias_resumo: dict | None = None
+    premarcacoes_resumo: dict | None = None
+    patologias: dict | None = None
     try:
         # RDT1-65: detecção de patologias por placa (pré-rotulagem assistida).
         # Não alimenta o cálculo do ICP; apenas persiste icp_patologias.json.
@@ -296,6 +305,22 @@ def _processar_placas_icp(
         )
         avisos.append("Detecção de patologias não executada: " + str(exc))
 
+    if patologias is not None:
+        try:
+            # RDT1-66: converte detecções em pré-marcações pendentes de revisão.
+            premarcacoes = icp_premarcacoes.gerar_premarcacoes(
+                destino, patologias=patologias, inventario=inventario
+            )
+            premarcacoes_resumo = premarcacoes.get("resumo")
+        except Exception as exc:
+            logger.warning(
+                "ICP %s: pré-marcações automáticas não geradas: %s",
+                destino.name,
+                exc,
+                exc_info=True,
+            )
+            avisos.append("Pré-marcações automáticas não geradas: " + str(exc))
+
     return {
         "total_faixas": len(faixas),
         "total_placas": len(inventario["placas"]),
@@ -309,6 +334,7 @@ def _processar_placas_icp(
         # job no banco; o inventário completo continua em icp_placas.json.
         "inventario_resumo": icp_placas.resumo_inventario(inventario),
         "patologias": patologias_resumo,
+        "premarcacoes": premarcacoes_resumo,
     }
 
 
