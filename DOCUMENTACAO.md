@@ -914,13 +914,16 @@ caixas `{x, y, w, h}` **normalizadas** (0..1) em relação ao recorte da placa.
 O campo é só visual/auditoria — não altera o cálculo do ICP, que continua pela
 densidade por placa. O backend valida `0 ≤ x,y ≤ 1`, `w/h > 0` e a caixa dentro
 do recorte (400 caso contrário) e devolve `formas` no `GET /marcacoes`. `PATCH`
-com `formas: []` limpa as caixas sem remover a marcação. Na UI, a ferramenta
-"Desenhar caixa" arrasta sobre a **imagem da visão padrão** (bloco/faixa/inspeção),
-com a placa selecionada; o retângulo é convertido para as coordenadas
-normalizadas do recorte da placa (que é o bbox da placa), guardado no rascunho e
-salvo junto de "Marcar nesta placa". As caixas são redesenhadas sobre a visão
-padrão (e no recorte como prévia somente leitura) e cada caixa pode ser removida
-individualmente. Regressão em `backend/tests/test_icp_marcacoes.py`.
+com `formas: []` limpa as caixas sem remover a marcação. Na UI (RDT1-61, formato
+"single viewer" estilo CVAT), há um único viewer grande com uma barra de
+ferramentas e um painel lateral de **objetos/propriedades** — sem miniatura de
+detalhe. "Desenhar caixa" arrasta sobre a **imagem da visão padrão**
+(bloco/faixa/inspeção): a placa sob o retângulo é detectada e o retângulo é
+convertido para as coordenadas normalizadas do recorte/bbox da placa. As caixas
+ficam no rascunho e são salvas junto da anotação no painel (tipo/severidade/
+geometria); as caixas salvas e o rascunho são redesenhados sobre o viewer, podem
+ser selecionadas/removidas individualmente e a anotação pode ser editada ou
+removida ali. Regressão em `backend/tests/test_icp_marcacoes.py`.
 
 Rótulo combinado (RDT1-51): o POST/PATCH e o import CSV aceitam também a chave
 `classe` (`T4-M`), além de `tipo` + `severidade`. `icp_catalogo.resolver_defeito`
@@ -1181,14 +1184,15 @@ exportar o laudo.
   comprimento/largura e navegação anterior/próxima dentro da amostra
   (`GET .../placas/{id}` e `GET .../placas/{id}/recorte`, RDT1-24). Placa sem
   recorte exibe aviso em vez da imagem.
-* **Editor manual** — no detalhe da placa, escolher tipo (1–18) e severidade
-  (B/M/A), marcar/remover patologias e ver o ICP da amostra recalculado na hora
-  (`/marcacoes`, RDT1-23). O resumo mostra a composição (defeitos da ficha ×
-  marcações manuais). Desde RDT1-61, "Desenhar caixa" permite arrastar uma ou
-  mais caixas (bbox) sobre a **imagem da visão padrão**, com a placa selecionada
-  (não na miniatura do recorte); as caixas são salvas em `formas` na marcação e
-  redesenhadas sobre a visão padrão (e como prévia no recorte), com remoção
-  individual. A cor da caixa segue a severidade (A/M/B).
+* **Editor manual** — desde RDT1-61 a UI é um **único viewer estilo CVAT**: um
+  viewer grande com barra de ferramentas e um painel lateral de
+  **objetos/propriedades** (sem a miniatura de detalhe da placa). O painel lista as
+  anotações por placa e, ao selecionar, mostra tipo (1–18), severidade (B/M/A) e
+  geometria para edição; o ICP da amostra é recalculado na hora (`/marcacoes`,
+  RDT1-23) e o resumo mostra a composição (ficha × manual). "Desenhar caixa"
+  arrasta sobre a **imagem real** do viewer; a placa sob a caixa é detectada e a
+  caixa é salva em `formas` na anotação, redesenhada sobre a imagem (com remoção
+  individual). A cor da caixa segue a severidade (A/M/B).
 * **Exportar laudo** — `GET /api/relatorios/icp/{viagem}/exportar` devolve um
   CSV com uma linha por defeito (amostra, metadados, tipo/defeito, severidade,
   densidade, placas afetadas, VD) e as colunas de resumo (VDT, q, VDC, ICP,
