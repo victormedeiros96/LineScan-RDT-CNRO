@@ -6,6 +6,25 @@
   "cores": {},
   "input_shape": [1, 3, 640, 640],
   "area_minima": {},
+  "patologia": {
+    "nome": "patologia_v1",
+    "versao": "1.0.0",
+    "detector": {
+      "arquivo": "yolo26n_patologia_v1.pt",
+      "classes": { "0": "patologia" },
+      "imgsz": 1024,
+      "conf": 0.4,
+      "nms_iou": 0.5
+    },
+    "classificador": {
+      "arquivo": "yolo26n_cls_patologia_v1.pt",
+      "classes": { "0": "otherwise", "1": "panela", "2": "remendo" },
+      "imgsz": 224
+    },
+    "crop_pad": 0.25,
+    "ios_contain": 0.5,
+    "area_ratio": 0.6
+  },
   "calibracao": {
     "largura_frame_px": 4096,
     "altura_frame_px": 1024,
