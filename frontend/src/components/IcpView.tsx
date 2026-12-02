@@ -1,5 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, WheelEvent } from 'react'
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  WheelEvent,
+} from 'react'
 import {
   atualizarMarcacaoIcp,
   carregarAnalise,
@@ -102,15 +106,39 @@ function corAmostra(amostraId: string): string {
   return CORES_AMOSTRA[hash % CORES_AMOSTRA.length]
 }
 
-const CORES_SEVERIDADE: Record<string, string> = {
-  A: '#ef4444',
-  M: '#f59e0b',
-  B: '#10b981',
-  U: '#3b82f6',
+// Cor por classe (tipo), no estilo CVAT: cada defeito tem sua cor na imagem.
+const CORES_TIPO: Record<number, string> = {
+  1: '#ef4444',
+  2: '#f97316',
+  3: '#eab308',
+  4: '#84cc16',
+  5: '#22c55e',
+  6: '#14b8a6',
+  7: '#06b6d4',
+  8: '#3b82f6',
+  9: '#6366f1',
+  10: '#8b5cf6',
+  11: '#a855f7',
+  12: '#ec4899',
+  13: '#f43f5e',
+  14: '#fb7185',
+  15: '#f59e0b',
+  16: '#10b981',
+  17: '#0ea5e9',
+  18: '#64748b',
 }
 
-function corForma(marcacao: IcpMarcacao): string {
-  return CORES_SEVERIDADE[String(marcacao.severidade).toUpperCase()] ?? '#3b82f6'
+function corTipo(tipo: number): string {
+  return CORES_TIPO[tipo] ?? '#3b82f6'
+}
+
+/** Severidade válida para o tipo, preservando a atual quando possível. */
+function severidadeParaTipo(tipo: number, atual: string): string {
+  if (TIPOS_CLASSE.has(tipo) || TIPOS_AUTO.has(tipo)) {
+    const sev = String(atual).toUpperCase()
+    return sev === 'A' || sev === 'M' || sev === 'B' ? sev : 'M'
+  }
+  return atual
 }
 
 function clamp01(valor: number): number {
@@ -122,6 +150,31 @@ interface Retangulo {
   y: number
   width: number
   height: number
+}
+
+/** Retângulo em prévia durante o arrasto de mover/redimensionar uma caixa. */
+interface EdicaoForma {
+  marcacaoId: string
+  indice: number
+  rect: Retangulo
+}
+
+interface DragForma {
+  marcacaoId: string
+  placaId: string
+  indice: number
+  action: 'move' | 'resize'
+  handle?: 'nw' | 'ne' | 'sw' | 'se'
+  startX: number
+  startY: number
+  rectInicial: Retangulo
+  formasOriginais: IcpForma[]
+}
+
+interface MenuClasse {
+  x: number
+  y: number
+  marcacaoId: string
 }
 
 /**
@@ -461,11 +514,20 @@ export function IcpView() {
   const [erroMarcacao, setErroMarcacao] = useState('')
   const [modoDesenho, setModoDesenho] = useState(false)
   const [arrasto, setArrasto] = useState<{ x0: number; y0: number; x1: number; y1: number; placa: string } | null>(null)
+  const [edicaoForma, setEdicaoForma] = useState<EdicaoForma | null>(null)
+  const [menuClasse, setMenuClasse] = useState<MenuClasse | null>(null)
   const [zoom, setZoom] = useState(100)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const tileCanvasRef = useRef<HTMLCanvasElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const dragFormaRef = useRef<DragForma | null>(null)
+  const edicaoRef = useRef<EdicaoForma | null>(null)
+  const dragListenersRef = useRef<{
+    move: (event: globalThis.PointerEvent) => void
+    up: () => void
+  } | null>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)
   const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const tileCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
@@ -1270,9 +1332,10 @@ export function IcpView() {
   )
 
   const pontoSvg = (
-    event: ReactPointerEvent<SVGSVGElement>,
+    event: { clientX: number; clientY: number },
   ): { x: number; y: number } | null => {
-    const svg = event.currentTarget
+    const svg = svgRef.current
+    if (!svg) return null
     const ctm = svg.getScreenCTM()
     if (!ctm) return null
     const ponto = svg.createSVGPoint()
@@ -1351,6 +1414,213 @@ export function IcpView() {
     atualizarResultadoAmostra,
     resetGeometria,
   ])
+
+  const atualizarEdicao = useCallback(
+    (clientX: number, clientY: number) => {
+      const drag = dragFormaRef.current
+      if (!drag) return
+      const ponto = pontoSvg({ clientX, clientY })
+      const box = boxesPorPlaca.get(drag.placaId)
+      if (!ponto || !box) return
+      const base = drag.rectInicial
+      const MIN = 12
+      let next: Retangulo
+      if (drag.action === 'move') {
+        const dx = ponto.x - drag.startX
+        const dy = ponto.y - drag.startY
+        const x = Math.min(Math.max(base.x + dx, box.minX), box.maxX - base.width)
+        const y = Math.min(Math.max(base.y + dy, box.minY), box.maxY - base.height)
+        next = { x, y, width: base.width, height: base.height }
+      } else {
+        const px = Math.min(Math.max(ponto.x, box.minX), box.maxX)
+        const py = Math.min(Math.max(ponto.y, box.minY), box.maxY)
+        let x0 = base.x
+        let y0 = base.y
+        let x1 = base.x + base.width
+        let y1 = base.y + base.height
+        const handle = drag.handle ?? 'se'
+        if (handle.includes('w')) x0 = Math.min(px, x1 - MIN)
+        if (handle.includes('e')) x1 = Math.max(px, x0 + MIN)
+        if (handle.startsWith('n')) y0 = Math.min(py, y1 - MIN)
+        if (handle.startsWith('s')) y1 = Math.max(py, y0 + MIN)
+        next = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+      }
+      const edicao = { marcacaoId: drag.marcacaoId, indice: drag.indice, rect: next }
+      edicaoRef.current = edicao
+      setEdicaoForma(edicao)
+    },
+    [pontoSvg, boxesPorPlaca],
+  )
+
+  const finalizarEdicao = useCallback(() => {
+    if (dragListenersRef.current) {
+      window.removeEventListener('pointermove', dragListenersRef.current.move)
+      window.removeEventListener('pointerup', dragListenersRef.current.up)
+      window.removeEventListener('pointercancel', dragListenersRef.current.up)
+      dragListenersRef.current = null
+    }
+    const drag = dragFormaRef.current
+    const edicao = edicaoRef.current
+    dragFormaRef.current = null
+    edicaoRef.current = null
+    setEdicaoForma(null)
+    if (!drag || !edicao) return
+    const box = boxesPorPlaca.get(drag.placaId)
+    if (!box) return
+    const { x, y, width, height } = edicao.rect
+    const forma = svgParaForma({ x0: x, y0: y, x1: x + width, y1: y + height }, box)
+    const original = drag.formasOriginais[drag.indice]
+    if (!original) return
+    if (
+      Math.abs(forma.x - original.x) < 0.001 &&
+      Math.abs(forma.y - original.y) < 0.001 &&
+      Math.abs(forma.w - original.w) < 0.001 &&
+      Math.abs(forma.h - original.h) < 0.001
+    ) {
+      return
+    }
+    const mudou = drag.formasOriginais.map((item, i) => (i === drag.indice ? forma : item))
+    setMarcacoes((atuais) =>
+      atuais.map((item) =>
+        item.id === drag.marcacaoId ? { ...item, formas: mudou } : item,
+      ),
+    )
+    const nome = viagemNome.trim()
+    if (!nome) return
+    setSalvandoMarcacao(true)
+    setErroMarcacao('')
+    atualizarMarcacaoIcp(nome, drag.marcacaoId, { formas: mudou })
+      .then((resposta) => {
+        mesclarMarcacoes(resposta.resultado.amostra, resposta.marcacoes)
+        atualizarResultadoAmostra(resposta.resultado)
+      })
+      .catch((err: unknown) => {
+        setErroMarcacao(mensagemErro(err))
+        setMarcacoes((atuais) =>
+          atuais.map((item) =>
+            item.id === drag.marcacaoId
+              ? { ...item, formas: drag.formasOriginais }
+              : item,
+          ),
+        )
+      })
+      .finally(() => setSalvandoMarcacao(false))
+  }, [
+    boxesPorPlaca,
+    viagemNome,
+    mesclarMarcacoes,
+    atualizarResultadoAmostra,
+  ])
+
+  const aoIniciarEdicao = useCallback(
+    (
+      event: ReactPointerEvent<SVGElement>,
+      marcacao: IcpMarcacao,
+      indice: number,
+      action: 'move' | 'resize',
+      handle?: 'nw' | 'ne' | 'sw' | 'se',
+    ) => {
+      if (modoDesenho || salvandoMarcacao) return
+      event.stopPropagation()
+      if (event.button !== 0) return
+      const ponto = pontoSvg(event)
+      const box = boxesPorPlaca.get(marcacao.placa_id)
+      const forma = (marcacao.formas ?? [])[indice]
+      if (!ponto || !box || !forma) return
+      setMarcacaoSelecionada(marcacao.id)
+      setMenuClasse(null)
+      setErroMarcacao('')
+      aplicarGeometria(marcacao)
+      const rectInicial = formaParaSvg(forma, box)
+      dragFormaRef.current = {
+        marcacaoId: marcacao.id,
+        placaId: marcacao.placa_id,
+        indice,
+        action,
+        handle,
+        startX: ponto.x,
+        startY: ponto.y,
+        rectInicial,
+        formasOriginais: [...(marcacao.formas ?? [])],
+      }
+      const edicao = { marcacaoId: marcacao.id, indice, rect: rectInicial }
+      edicaoRef.current = edicao
+      setEdicaoForma(edicao)
+      const mover = (ev: globalThis.PointerEvent) =>
+        atualizarEdicao(ev.clientX, ev.clientY)
+      const parar = () => finalizarEdicao()
+      dragListenersRef.current = { move: mover, up: parar }
+      window.addEventListener('pointermove', mover)
+      window.addEventListener('pointerup', parar)
+      window.addEventListener('pointercancel', parar)
+    },
+    [
+      modoDesenho,
+      salvandoMarcacao,
+      pontoSvg,
+      boxesPorPlaca,
+      aplicarGeometria,
+      atualizarEdicao,
+      finalizarEdicao,
+    ],
+  )
+
+  const persistirClasse = useCallback(
+    async (marcacao: IcpMarcacao, tipo: number, severidade: string) => {
+      const nome = viagemNome.trim()
+      if (!nome) {
+        setErroMarcacao('Informe a viagem.')
+        return
+      }
+      setSalvandoMarcacao(true)
+      setErroMarcacao('')
+      try {
+        const resposta = await atualizarMarcacaoIcp(nome, marcacao.id, {
+          tipo,
+          severidade,
+        })
+        mesclarMarcacoes(resposta.resultado.amostra, resposta.marcacoes)
+        atualizarResultadoAmostra(resposta.resultado)
+        aplicarGeometria(resposta.marcacao)
+      } catch (err: unknown) {
+        setErroMarcacao(mensagemErro(err))
+      } finally {
+        setSalvandoMarcacao(false)
+      }
+    },
+    [
+      viagemNome,
+      mesclarMarcacoes,
+      atualizarResultadoAmostra,
+      aplicarGeometria,
+    ],
+  )
+
+  const aoAbrirMenuClasse = useCallback(
+    (event: ReactMouseEvent<SVGElement>, marcacao: IcpMarcacao) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (modoDesenho) return
+      setMarcacaoSelecionada(marcacao.id)
+      aplicarGeometria(marcacao)
+      setMenuClasse({ x: event.clientX, y: event.clientY, marcacaoId: marcacao.id })
+    },
+    [modoDesenho, aplicarGeometria],
+  )
+
+  const aoEscolherClasse = useCallback(
+    (tipo: number) => {
+      if (!menuClasse) return
+      const marcacao = marcacoes.find((item) => item.id === menuClasse.marcacaoId)
+      setMenuClasse(null)
+      if (!marcacao) return
+      const severidade = severidadeParaTipo(tipo, marcacao.severidade)
+      setNovoTipo(String(tipo))
+      setNovaSeveridade(severidade)
+      void persistirClasse(marcacao, tipo, severidade)
+    },
+    [menuClasse, marcacoes, persistirClasse],
+  )
 
   const zoomRoda = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) return
@@ -1907,6 +2177,7 @@ export function IcpView() {
                   </div>
                 )}
                 <svg
+                  ref={svgRef}
                   className="annotation-svg-layer"
                   viewBox={`0 0 ${faixaAtual?.altura_px ?? 5120} 4096`}
                   style={{ cursor: modoDesenho ? 'crosshair' : 'default' }}
@@ -2039,26 +2310,97 @@ export function IcpView() {
                   })}
                   {formasNaImagem.map(({ marcacao, rect, indice }) => {
                     const selecionada = marcacao.id === marcacaoSelecionada
+                    const emEdicao =
+                      edicaoForma !== null &&
+                      edicaoForma.marcacaoId === marcacao.id &&
+                      edicaoForma.indice === indice
+                    const area = emEdicao && edicaoForma ? edicaoForma.rect : rect
+                    const cor = corTipo(marcacao.tipo)
+                    const severidade =
+                      marcacao.severidade && marcacao.severidade !== 'U'
+                        ? `-${marcacao.severidade}`
+                        : ''
+                    const rotulo = `${marcacao.tipo}${severidade} · ${DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'}`
+                    const fontSize = 44
+                    const labelH = 60
+                    const labelW = Math.max(160, rotulo.length * 25 + 24)
+                    const limiteX = (faixaAtual?.altura_px ?? 5120) - labelW
+                    const labelX = Math.min(Math.max(area.x, 0), Math.max(0, limiteX))
+                    const acima = area.y - labelH - 4 >= 0
+                    const labelY = acima
+                      ? area.y - labelH - 4
+                      : Math.min(4096 - labelH, area.y + 4)
+                    const handleSize = 70
                     return (
-                      <rect
+                      <g
                         key={`${marcacao.id}-${indice}`}
-                        x={rect.x}
-                        y={rect.y}
-                        width={rect.width}
-                        height={rect.height}
-                        fill={`${corForma(marcacao)}${selecionada ? '55' : '33'}`}
-                        stroke={corForma(marcacao)}
-                        strokeWidth={selecionada ? 4 : 2}
-                        style={{ cursor: modoDesenho ? 'crosshair' : 'pointer' }}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          if (!modoDesenho) selecionarMarcacao(marcacao)
-                        }}
+                        onContextMenu={(event) => aoAbrirMenuClasse(event, marcacao)}
                       >
-                        <title>
-                          {`${marcacao.tipo} — ${DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'} (${marcacao.severidade})`}
-                        </title>
-                      </rect>
+                        <rect
+                          x={area.x}
+                          y={area.y}
+                          width={area.width}
+                          height={area.height}
+                          fill={`${cor}${selecionada ? '55' : '26'}`}
+                          stroke={cor}
+                          strokeWidth={selecionada ? 5 : 2}
+                          style={{ cursor: modoDesenho ? 'crosshair' : 'move' }}
+                          onPointerDown={
+                            modoDesenho
+                              ? undefined
+                              : (event) =>
+                                  aoIniciarEdicao(event, marcacao, indice, 'move')
+                          }
+                        >
+                          <title>
+                            {`${rotulo} · clique e arraste para mover; use os cantos para redimensionar`}
+                          </title>
+                        </rect>
+                        <g
+                          className="annotation-label"
+                          pointerEvents="none"
+                          transform={`translate(${labelX}, ${labelY})`}
+                        >
+                          <rect width={labelW} height={labelH} rx={8} fill={cor} />
+                          <text
+                            x={10}
+                            y={fontSize + 4}
+                            fill="#06121f"
+                            fontSize={fontSize}
+                            fontWeight={800}
+                            fontFamily="monospace"
+                          >
+                            {rotulo}
+                          </text>
+                        </g>
+                        {selecionada &&
+                          !modoDesenho &&
+                          (['nw', 'ne', 'sw', 'se'] as const).map((handle) => {
+                            const hx = handle.endsWith('w')
+                              ? area.x
+                              : area.x + area.width
+                            const hy = handle.startsWith('n')
+                              ? area.y
+                              : area.y + area.height
+                            return (
+                              <rect
+                                key={handle}
+                                className={`annotation-handle annotation-handle-${handle}`}
+                                x={hx - handleSize / 2}
+                                y={hy - handleSize / 2}
+                                width={handleSize}
+                                height={handleSize}
+                                fill="#fff"
+                                stroke={cor}
+                                strokeWidth={3}
+                                onPointerDown={(event) => {
+                                  event.stopPropagation()
+                                  aoIniciarEdicao(event, marcacao, indice, 'resize', handle)
+                                }}
+                              />
+                            )
+                          })}
+                      </g>
                     )
                   })}
                   {arrasto && (
@@ -2102,7 +2444,7 @@ export function IcpView() {
                   >
                     <span
                       className="icp-placa-cor"
-                      style={{ background: corForma(marcacao) }}
+                      style={{ background: corTipo(marcacao.tipo) }}
                     />
                     <span className="icp-placa-id">
                       {marcacao.tipo} — {DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'}
@@ -2122,6 +2464,53 @@ export function IcpView() {
                     <p className="icp-placa-faixa">
                       Placa {marcacaoAtual.placa_id} · {marcacaoAtual.severidade}
                     </p>
+                    <div className="icp-classe-campos">
+                      <label>
+                        <span>Classe</span>
+                        <select
+                          value={String(marcacaoAtual.tipo)}
+                          disabled={salvandoMarcacao}
+                          onChange={(e) => {
+                            const tipo = Number(e.target.value)
+                            const severidade = severidadeParaTipo(
+                              tipo,
+                              marcacaoAtual.severidade,
+                            )
+                            setNovoTipo(String(tipo))
+                            setNovaSeveridade(severidade)
+                            void persistirClasse(marcacaoAtual, tipo, severidade)
+                          }}
+                        >
+                          {Object.entries(DEFEITO_NOMES).map(([tipo, nome]) => (
+                            <option key={tipo} value={tipo}>
+                              {tipo} — {nome}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {TIPOS_CLASSE.has(marcacaoAtual.tipo) && (
+                        <label>
+                          <span>Severidade</span>
+                          <select
+                            value={marcacaoAtual.severidade}
+                            disabled={salvandoMarcacao}
+                            onChange={(e) => {
+                              const severidade = e.target.value
+                              setNovaSeveridade(severidade)
+                              void persistirClasse(
+                                marcacaoAtual,
+                                marcacaoAtual.tipo,
+                                severidade,
+                              )
+                            }}
+                          >
+                            <option value="A">A</option>
+                            <option value="M">M</option>
+                            <option value="B">B</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
                     {tipoAuto && (
                       <p className="icp-recorte-dica">
                         Severidade calculada pela geometria. Preencha os atributos e
@@ -2239,7 +2628,8 @@ export function IcpView() {
                   <p className="icp-recorte-dica">
                     Escolha o rótulo na barra e clique em "Desenhar caixa" (atalho N);
                     arraste sobre a placa — o objeto é criado na hora. Clique num objeto
-                    para editar tipo, severidade e geometria.
+                    para selecioná-lo: arraste a caixa para mover, use os cantos brancos
+                    para redimensionar e clique com o botão direito para trocar a classe.
                   </p>
                 )}
                 {erroMarcacao && <p className="icp-erro">{erroMarcacao}</p>}
@@ -2275,6 +2665,30 @@ export function IcpView() {
               </ul>
             </aside>
           </div>
+          {menuClasse && (
+            <div
+              className="annotation-class-menu"
+              style={{ left: menuClasse.x, top: menuClasse.y }}
+              onMouseLeave={() => setMenuClasse(null)}
+            >
+              <div className="annotation-class-menu-title">Trocar classe</div>
+              {Object.entries(DEFEITO_NOMES).map(([tipo, nome]) => (
+                <button
+                  key={tipo}
+                  type="button"
+                  className="annotation-class-menu-item"
+                  onClick={() => aoEscolherClasse(Number(tipo))}
+                >
+                  <span
+                    className="annotation-class-dot"
+                    style={{ backgroundColor: corTipo(Number(tipo)) }}
+                  />
+                  <span>{tipo}</span>
+                  <small>{nome}</small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
