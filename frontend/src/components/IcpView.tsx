@@ -444,7 +444,6 @@ export function IcpView() {
   const [opacidadeMascara, setOpacidadeMascara] = useState(60)
   const [placaSelecionada, setPlacaSelecionada] = useState<string | null>(null)
   const [marcacaoSelecionada, setMarcacaoSelecionada] = useState<string | null>(null)
-  const [placaDesenho, setPlacaDesenho] = useState<string | null>(null)
   const [marcacoes, setMarcacoes] = useState<IcpMarcacao[]>([])
   const [novoTipo, setNovoTipo] = useState('1')
   const [novaSeveridade, setNovaSeveridade] = useState('A')
@@ -461,7 +460,6 @@ export function IcpView() {
   const [salvandoMarcacao, setSalvandoMarcacao] = useState(false)
   const [erroMarcacao, setErroMarcacao] = useState('')
   const [modoDesenho, setModoDesenho] = useState(false)
-  const [formasRascunho, setFormasRascunho] = useState<IcpForma[]>([])
   const [arrasto, setArrasto] = useState<{ x0: number; y0: number; x1: number; y1: number; placa: string } | null>(null)
   const [zoom, setZoom] = useState(100)
 
@@ -517,8 +515,6 @@ export function IcpView() {
       setFaixaSelecionada(faixasComPlacas[proximo].arquivo)
       setPlacaSelecionada(null)
       setMarcacaoSelecionada(null)
-      setFormasRascunho([])
-      setPlacaDesenho(null)
     },
     [faixasComPlacas, indiceFaixa],
   )
@@ -1003,8 +999,6 @@ export function IcpView() {
 
   const abrirPlaca = useCallback((id: string) => {
     setPlacaSelecionada(id)
-    setFormasRascunho([])
-    setPlacaDesenho(null)
     setArrasto(null)
     setModoDesenho(false)
     const local = inventario?.placas.find((placa) => placa.id === id)
@@ -1067,9 +1061,7 @@ export function IcpView() {
     ])
   }, [])
 
-  const limparForm = useCallback(() => {
-    setNovoTipo('1')
-    setNovaSeveridade('A')
+  const resetGeometria = useCallback(() => {
     setGeoFissuras('')
     setGeoAbertura('')
     setGeoDegrau('')
@@ -1077,17 +1069,7 @@ export function IcpView() {
     setGeoEscamacao('')
     setGeoPedacos('')
     setGeoSevMaioria('B')
-    setErroMarcacao('')
   }, [])
-
-  const novaAnotacao = useCallback(() => {
-    setMarcacaoSelecionada(null)
-    setFormasRascunho([])
-    setPlacaDesenho(null)
-    setArrasto(null)
-    setModoDesenho(false)
-    limparForm()
-  }, [limparForm])
 
   const aplicarGeometria = useCallback((marcacao: IcpMarcacao) => {
     const geo = (marcacao.geometria ?? {}) as Record<string, unknown>
@@ -1112,71 +1094,126 @@ export function IcpView() {
     (marcacao: IcpMarcacao) => {
       setMarcacaoSelecionada(marcacao.id)
       setErroMarcacao('')
+      setModoDesenho(false)
       aplicarGeometria(marcacao)
       abrirPlaca(marcacao.placa_id)
     },
     [aplicarGeometria, abrirPlaca],
   )
 
-  const salvarAnotacao = useCallback(async () => {
-    const nome = viagemNome.trim()
-    const placaId = marcacaoAtual?.placa_id ?? placaDesenho ?? placaSelecionada
-    if (!nome) {
-      setErroMarcacao('Informe a viagem.')
-      return
-    }
-    if (!placaId) {
-      setErroMarcacao('Selecione uma placa ou desenhe uma caixa sobre uma placa.')
-      return
-    }
-    setSalvandoMarcacao(true)
+  const deselecionar = useCallback(() => {
+    setMarcacaoSelecionada(null)
     setErroMarcacao('')
+    resetGeometria()
+  }, [resetGeometria])
+
+  const montarGeometria = useCallback((): Record<string, unknown> | undefined => {
     const numero = (valor: string): number | undefined =>
       valor.trim() === '' ? undefined : Number(valor)
-    let geometria: Record<string, unknown> | undefined
     if (tipoSelecionado === 2) {
-      geometria = { fissuras_area: numero(geoFissuras) }
-    } else if (tipoSelecionado === 7) {
-      geometria = {
-        abertura_mm: numero(geoAbertura),
-        degrau_mm: numero(geoDegrau) ?? 0,
-        tratada: geoTratada,
-      }
-    } else if (tipoSelecionado === 14) {
-      geometria = { percentual_escamacao: numero(geoEscamacao) }
-    } else if (tipoSelecionado === 3 || tipoSelecionado === 12) {
-      geometria = {
-        pedacos: numero(geoPedacos),
-        severidade_maioria: geoSevMaioria,
-      }
+      const fissuras = numero(geoFissuras)
+      return fissuras === undefined ? undefined : { fissuras_area: fissuras }
     }
-    const classe = exigeSeveridade
-      ? `T${tipoSelecionado}-${novaSeveridade}`
-      : `T${tipoSelecionado}`
-    const severidade = exigeSeveridade ? novaSeveridade : 'U'
+    if (tipoSelecionado === 7) {
+      const abertura = numero(geoAbertura)
+      if (abertura === undefined) return undefined
+      return { abertura_mm: abertura, degrau_mm: numero(geoDegrau) ?? 0, tratada: geoTratada }
+    }
+    if (tipoSelecionado === 14) {
+      const escamacao = numero(geoEscamacao)
+      return escamacao === undefined ? undefined : { percentual_escamacao: escamacao }
+    }
+    if (tipoSelecionado === 3 || tipoSelecionado === 12) {
+      const pedacos = numero(geoPedacos)
+      return pedacos === undefined
+        ? undefined
+        : { pedacos, severidade_maioria: geoSevMaioria }
+    }
+    return undefined
+  }, [
+    tipoSelecionado,
+    geoFissuras,
+    geoAbertura,
+    geoDegrau,
+    geoTratada,
+    geoEscamacao,
+    geoPedacos,
+    geoSevMaioria,
+  ])
+
+  /** Desenhar já cria o objeto com o rótulo ativo (tipo/severidade), estilo CVAT. */
+  const criarCaixa = useCallback(
+    async (placa: string, forma: IcpForma) => {
+      const nome = viagemNome.trim()
+      if (!nome) {
+        setErroMarcacao('Informe a viagem.')
+        return
+      }
+      setSalvandoMarcacao(true)
+      setErroMarcacao('')
+      let severidade: string
+      if (exigeSeveridade) {
+        severidade = novaSeveridade
+      } else if (TIPOS_AUTO.has(tipoSelecionado)) {
+        const existente = marcacoesAtivas.find(
+          (item) => item.placa_id === placa && item.tipo === tipoSelecionado,
+        )
+        severidade =
+          existente && existente.severidade !== 'U' ? existente.severidade : 'M'
+      } else {
+        severidade = 'U'
+      }
+      try {
+        const resposta = await criarMarcacaoIcp(nome, {
+          placa_id: placa,
+          tipo: tipoSelecionado,
+          severidade,
+          formas: [forma],
+        })
+        mesclarMarcacoes(resposta.resultado.amostra, resposta.marcacoes)
+        atualizarResultadoAmostra(resposta.resultado)
+        if (resposta.marcacao) {
+          setMarcacaoSelecionada(resposta.marcacao.id)
+          aplicarGeometria(resposta.marcacao)
+        }
+      } catch (err: unknown) {
+        setErroMarcacao(mensagemErro(err))
+      } finally {
+        setSalvandoMarcacao(false)
+      }
+    },
+    [
+      viagemNome,
+      exigeSeveridade,
+      novaSeveridade,
+      tipoSelecionado,
+      marcacoesAtivas,
+      mesclarMarcacoes,
+      atualizarResultadoAmostra,
+      aplicarGeometria,
+    ],
+  )
+
+  const atualizarObjeto = useCallback(async () => {
+    const nome = viagemNome.trim()
+    if (!nome || !marcacaoAtual) return
+    setSalvandoMarcacao(true)
+    setErroMarcacao('')
+    const geometria = montarGeometria()
+    const severidade = exigeSeveridade
+      ? novaSeveridade
+      : geometria
+        ? 'U'
+        : novaSeveridade
     try {
-      const resposta = marcacaoAtual
-        ? await atualizarMarcacaoIcp(nome, marcacaoAtual.id, {
-            classe,
-            tipo: tipoSelecionado,
-            severidade,
-            ...(geometria ? { geometria } : {}),
-            formas: [...(marcacaoAtual.formas ?? []), ...formasRascunho],
-          })
-        : await criarMarcacaoIcp(nome, {
-            placa_id: placaId,
-            classe,
-            tipo: tipoSelecionado,
-            severidade,
-            ...(geometria ? { geometria } : {}),
-            ...(formasRascunho.length ? { formas: formasRascunho } : {}),
-          })
+      const resposta = await atualizarMarcacaoIcp(nome, marcacaoAtual.id, {
+        tipo: tipoSelecionado,
+        severidade,
+        ...(geometria ? { geometria } : {}),
+      })
       mesclarMarcacoes(resposta.resultado.amostra, resposta.marcacoes)
       atualizarResultadoAmostra(resposta.resultado)
-      setMarcacaoSelecionada(null)
-      setFormasRascunho([])
-      setPlacaDesenho(null)
-      limparForm()
+      aplicarGeometria(resposta.marcacao)
     } catch (err: unknown) {
       setErroMarcacao(mensagemErro(err))
     } finally {
@@ -1185,22 +1222,13 @@ export function IcpView() {
   }, [
     viagemNome,
     marcacaoAtual,
-    placaDesenho,
-    placaSelecionada,
     tipoSelecionado,
     exigeSeveridade,
     novaSeveridade,
-    geoFissuras,
-    geoAbertura,
-    geoDegrau,
-    geoTratada,
-    geoEscamacao,
-    geoPedacos,
-    geoSevMaioria,
-    formasRascunho,
+    montarGeometria,
     mesclarMarcacoes,
     atualizarResultadoAmostra,
-    limparForm,
+    aplicarGeometria,
   ])
 
   const aoRemoverMarcacao = useCallback(async (marcacaoId: string) => {
@@ -1213,9 +1241,7 @@ export function IcpView() {
       atualizarResultadoAmostra(resposta.resultado)
       if (marcacaoSelecionada === marcacaoId) {
         setMarcacaoSelecionada(null)
-        setFormasRascunho([])
-        setPlacaDesenho(null)
-        limparForm()
+        resetGeometria()
       }
     } catch (err: unknown) {
       setErroMarcacao(mensagemErro(err))
@@ -1225,7 +1251,7 @@ export function IcpView() {
     marcacaoSelecionada,
     mesclarMarcacoes,
     atualizarResultadoAmostra,
-    limparForm,
+    resetGeometria,
   ])
 
   const formasNaImagem = useMemo(
@@ -1243,8 +1269,6 @@ export function IcpView() {
     [marcacoesNaImagem, boxesPorPlaca],
   )
 
-  const boxRascunho = placaDesenho ? boxesPorPlaca.get(placaDesenho) ?? null : null
-
   const pontoSvg = (
     event: ReactPointerEvent<SVGSVGElement>,
   ): { x: number; y: number } | null => {
@@ -1259,7 +1283,7 @@ export function IcpView() {
   }
 
   const aoIniciarDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!modoDesenho) return
+    if (!modoDesenho || salvandoMarcacao) return
     event.preventDefault()
     event.stopPropagation()
     const ponto = pontoSvg(event)
@@ -1269,17 +1293,8 @@ export function IcpView() {
       setErroMarcacao('Desenhe a caixa sobre uma placa.')
       return
     }
-    if (marcacaoAtual && placa !== marcacaoAtual.placa_id) {
-      setErroMarcacao('As caixas de uma anotação devem estar na mesma placa.')
-      return
-    }
-    if (placaDesenho && placa !== placaDesenho && formasRascunho.length > 0) {
-      setErroMarcacao('As caixas de uma anotação devem estar na mesma placa.')
-      return
-    }
     setErroMarcacao('')
     setPlacaSelecionada(placa)
-    setPlacaDesenho(placa)
     event.currentTarget.setPointerCapture?.(event.pointerId)
     setArrasto({ x0: ponto.x, y0: ponto.y, x1: ponto.x, y1: ponto.y, placa })
   }
@@ -1306,7 +1321,7 @@ export function IcpView() {
     }
     const forma = svgParaForma(retangulo, box)
     if (forma.w < 0.01 || forma.h < 0.01) return
-    setFormasRascunho((atuais) => [...atuais, forma])
+    void criarCaixa(placa, forma)
   }
 
   const aoRemoverForma = useCallback(async (marcacao: IcpMarcacao, indice: number) => {
@@ -1315,18 +1330,48 @@ export function IcpView() {
     setErroMarcacao('')
     const restantes = (marcacao.formas ?? []).filter((_, i) => i !== indice)
     try {
-      const resposta = await atualizarMarcacaoIcp(nome, marcacao.id, { formas: restantes })
+      // Sem caixas o objeto deixa de existir (estilo CVAT: objeto = forma).
+      const resposta =
+        restantes.length === 0
+          ? await removerMarcacaoIcp(nome, marcacao.id)
+          : await atualizarMarcacaoIcp(nome, marcacao.id, { formas: restantes })
       mesclarMarcacoes(marcacao.amostra, resposta.marcacoes)
       atualizarResultadoAmostra(resposta.resultado)
+      if (restantes.length === 0 && marcacaoSelecionada === marcacao.id) {
+        setMarcacaoSelecionada(null)
+        resetGeometria()
+      }
     } catch (err: unknown) {
       setErroMarcacao(mensagemErro(err))
     }
-  }, [viagemNome, mesclarMarcacoes, atualizarResultadoAmostra])
+  }, [
+    viagemNome,
+    marcacaoSelecionada,
+    mesclarMarcacoes,
+    atualizarResultadoAmostra,
+    resetGeometria,
+  ])
 
   const zoomRoda = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) return
     event.preventDefault()
     setZoom((atual) => Math.max(50, Math.min(ZOOM_MAX, atual + (event.deltaY < 0 ? 25 : -25))))
+  }, [])
+
+  useEffect(() => {
+    const aoTeclar = (event: KeyboardEvent) => {
+      const alvo = event.target as HTMLElement | null
+      if (alvo && ['INPUT', 'SELECT', 'TEXTAREA'].includes(alvo.tagName)) return
+      if (alvo?.isContentEditable) return
+      if (event.key === 'n' || event.key === 'N') {
+        event.preventDefault()
+        setModoDesenho((atual) => !atual)
+      } else if (event.key === 'Escape') {
+        setModoDesenho(false)
+      }
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
   }, [])
 
   return (
@@ -1787,8 +1832,6 @@ export function IcpView() {
                   setFaixaSelecionada(e.target.value)
                   setPlacaSelecionada(null)
                   setMarcacaoSelecionada(null)
-                  setFormasRascunho([])
-                  setPlacaDesenho(null)
                 }}
               >
                 {faixasComPlacas.map((faixa) => (
@@ -1807,24 +1850,36 @@ export function IcpView() {
                 Próxima ▶
               </button>
               <button type="button" className="btn-sm" onClick={() => setZoom(100)}>Resetar zoom</button>
+              <label>Rótulo:</label>
+              <select
+                value={novoTipo}
+                onChange={(e) => setNovoTipo(e.target.value)}
+                title="Tipo do defeito (rótulo ativo para desenhar)"
+              >
+                {Object.entries(DEFEITO_NOMES).map(([tipo, nome]) => (
+                  <option key={tipo} value={tipo}>{tipo} — {nome}</option>
+                ))}
+              </select>
+              {exigeSeveridade && (
+                <select
+                  value={novaSeveridade}
+                  onChange={(e) => setNovaSeveridade(e.target.value)}
+                  title="Severidade do rótulo ativo"
+                >
+                  <option value="A">A</option>
+                  <option value="M">M</option>
+                  <option value="B">B</option>
+                </select>
+              )}
               <button
                 type="button"
                 className={`btn-sm${modoDesenho ? ' is-active' : ''}`}
                 onClick={() => setModoDesenho((atual) => !atual)}
                 disabled={poligonosPlacas.length === 0}
-                title="Arraste sobre uma placa para desenhar a caixa da ocorrência"
+                title="Atalho: N. Arraste sobre uma placa para criar a caixa com o rótulo ativo"
               >
                 {modoDesenho ? 'Desenhando caixa…' : 'Desenhar caixa'}
               </button>
-              {formasRascunho.length > 0 && (
-                <button
-                  type="button"
-                  className="btn-sm"
-                  onClick={() => setFormasRascunho([])}
-                >
-                  Limpar rascunho ({formasRascunho.length})
-                </button>
-              )}
             </div>
           </div>
 
@@ -2006,24 +2061,6 @@ export function IcpView() {
                       </rect>
                     )
                   })}
-                  {boxRascunho &&
-                    formasRascunho.map((forma, indice) => {
-                      const rect = formaParaSvg(forma, boxRascunho)
-                      return (
-                        <rect
-                          key={`rascunho-${indice}`}
-                          x={rect.x}
-                          y={rect.y}
-                          width={rect.width}
-                          height={rect.height}
-                          fill="rgba(99, 102, 241, 0.2)"
-                          stroke="#6366f1"
-                          strokeWidth={3}
-                          strokeDasharray="18 12"
-                          pointerEvents="none"
-                        />
-                      )
-                    })}
                   {arrasto && (
                     <rect
                       x={Math.min(arrasto.x0, arrasto.x1)}
@@ -2044,8 +2081,13 @@ export function IcpView() {
             <aside className="icp-overlay-lista">
               <div className="icp-objetos-header">
                 <h4>Objetos</h4>
-                <button type="button" className="btn-sm" onClick={novaAnotacao}>
-                  + Nova
+                <button
+                  type="button"
+                  className="btn-sm"
+                  onClick={deselecionar}
+                  disabled={!marcacaoSelecionada}
+                >
+                  Desmarcar
                 </button>
               </div>
               {marcacoesNaImagem.length === 0 && (
@@ -2074,162 +2116,132 @@ export function IcpView() {
               </ul>
 
               <div className="icp-placa-detalhe">
-                <h4>{marcacaoAtual ? 'Editar anotação' : 'Nova anotação'}</h4>
-                <p className="icp-placa-faixa">
-                  Placa:{' '}
-                  {marcacaoAtual?.placa_id ?? placaDesenho ?? placaSelecionada ?? '—'}
-                </p>
-                {modoDesenho && (
+                <h4>{marcacaoAtual ? 'Propriedades' : 'Como rotular'}</h4>
+                {marcacaoAtual ? (
+                  <>
+                    <p className="icp-placa-faixa">
+                      Placa {marcacaoAtual.placa_id} · {marcacaoAtual.severidade}
+                    </p>
+                    {tipoAuto && (
+                      <p className="icp-recorte-dica">
+                        Severidade calculada pela geometria. Preencha os atributos e
+                        clique em "Atualizar objeto".
+                      </p>
+                    )}
+                    <div className="icp-marcacao-form">
+                      {tipoAuto && tipoSelecionado === 2 && (
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="Nº fissuras na área"
+                          value={geoFissuras}
+                          onChange={(e) => setGeoFissuras(e.target.value)}
+                        />
+                      )}
+                      {tipoAuto && tipoSelecionado === 7 && (
+                        <>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            placeholder="Abertura (mm)"
+                            value={geoAbertura}
+                            onChange={(e) => setGeoAbertura(e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            placeholder="Degrau (mm)"
+                            value={geoDegrau}
+                            onChange={(e) => setGeoDegrau(e.target.value)}
+                          />
+                          <label className="icp-geo-tratada">
+                            <input
+                              type="checkbox"
+                              checked={geoTratada}
+                              onChange={(e) => setGeoTratada(e.target.checked)}
+                            />
+                            Tratada
+                          </label>
+                        </>
+                      )}
+                      {tipoAuto && tipoSelecionado === 14 && (
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.1"
+                          placeholder="Escamação (%)"
+                          value={geoEscamacao}
+                          onChange={(e) => setGeoEscamacao(e.target.value)}
+                        />
+                      )}
+                      {tipoAuto && (tipoSelecionado === 3 || tipoSelecionado === 12) && (
+                        <>
+                          <input
+                            type="number"
+                            min="2"
+                            placeholder="Nº pedaços"
+                            value={geoPedacos}
+                            onChange={(e) => setGeoPedacos(e.target.value)}
+                          />
+                          <select
+                            value={geoSevMaioria}
+                            onChange={(e) => setGeoSevMaioria(e.target.value)}
+                          >
+                            <option value="B">Maioria B</option>
+                            <option value="M">Maioria M</option>
+                            <option value="A">Maioria A</option>
+                          </select>
+                        </>
+                      )}
+                      {!tipoAuto && (
+                        <span className="icp-detalhe-vazio">
+                          Sem atributos de geometria para este tipo.
+                        </span>
+                      )}
+                    </div>
+                    {(marcacaoAtual.formas?.length ?? 0) > 0 && (
+                      <div className="icp-formas-chips">
+                        {(marcacaoAtual.formas ?? []).map((_, indice) => (
+                          <button
+                            type="button"
+                            key={`salva-${indice}`}
+                            className="icp-forma-chip"
+                            title="Remover esta caixa"
+                            onClick={() => aoRemoverForma(marcacaoAtual, indice)}
+                          >
+                            caixa {indice + 1} ×
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="icp-marcacao-acoes">
+                      <button
+                        type="button"
+                        className="btn-sm btn-primary"
+                        onClick={atualizarObjeto}
+                        disabled={salvandoMarcacao}
+                      >
+                        {salvandoMarcacao ? 'Salvando...' : 'Atualizar objeto'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        onClick={() => aoRemoverMarcacao(marcacaoAtual.id)}
+                      >
+                        Remover objeto
+                      </button>
+                    </div>
+                  </>
+                ) : (
                   <p className="icp-recorte-dica">
-                    Arraste sobre uma placa na imagem para adicionar caixas. É possível
-                    salvar sem desenhar para marcar a placa selecionada.
+                    Escolha o rótulo na barra e clique em "Desenhar caixa" (atalho N);
+                    arraste sobre a placa — o objeto é criado na hora. Clique num objeto
+                    para editar tipo, severidade e geometria.
                   </p>
                 )}
-                <div className="icp-marcacao-form">
-                  <select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value)}>
-                    {Object.entries(DEFEITO_NOMES).map(([tipo, nome]) => (
-                      <option key={tipo} value={tipo}>{tipo} — {nome}</option>
-                    ))}
-                  </select>
-                  {tipoAuto && tipoSelecionado === 2 && (
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Nº fissuras na área"
-                      value={geoFissuras}
-                      onChange={(e) => setGeoFissuras(e.target.value)}
-                    />
-                  )}
-                  {tipoAuto && tipoSelecionado === 7 && (
-                    <>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.1"
-                        placeholder="Abertura (mm)"
-                        value={geoAbertura}
-                        onChange={(e) => setGeoAbertura(e.target.value)}
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.1"
-                        placeholder="Degrau (mm)"
-                        value={geoDegrau}
-                        onChange={(e) => setGeoDegrau(e.target.value)}
-                      />
-                      <label className="icp-geo-tratada">
-                        <input
-                          type="checkbox"
-                          checked={geoTratada}
-                          onChange={(e) => setGeoTratada(e.target.checked)}
-                        />
-                        Tratada
-                      </label>
-                    </>
-                  )}
-                  {tipoAuto && tipoSelecionado === 14 && (
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.1"
-                      placeholder="Escamação (%)"
-                      value={geoEscamacao}
-                      onChange={(e) => setGeoEscamacao(e.target.value)}
-                    />
-                  )}
-                  {tipoAuto && (tipoSelecionado === 3 || tipoSelecionado === 12) && (
-                    <>
-                      <input
-                        type="number"
-                        min="2"
-                        placeholder="Nº pedaços"
-                        value={geoPedacos}
-                        onChange={(e) => setGeoPedacos(e.target.value)}
-                      />
-                      <select
-                        value={geoSevMaioria}
-                        onChange={(e) => setGeoSevMaioria(e.target.value)}
-                      >
-                        <option value="B">Maioria B</option>
-                        <option value="M">Maioria M</option>
-                        <option value="A">Maioria A</option>
-                      </select>
-                    </>
-                  )}
-                  {exigeSeveridade && (
-                    <select
-                      value={novaSeveridade}
-                      onChange={(e) => setNovaSeveridade(e.target.value)}
-                    >
-                      <option value="A">A</option>
-                      <option value="M">M</option>
-                      <option value="B">B</option>
-                    </select>
-                  )}
-                  <span className="icp-classe-rotulo">
-                    {exigeSeveridade
-                      ? `T${tipoSelecionado}-${novaSeveridade}`
-                      : `T${tipoSelecionado}`}
-                  </span>
-                </div>
-                {(formasRascunho.length > 0 || (marcacaoAtual?.formas?.length ?? 0) > 0) && (
-                  <div className="icp-formas-chips">
-                    {(marcacaoAtual?.formas ?? []).map((_, indice) => (
-                      <button
-                        type="button"
-                        key={`salva-${indice}`}
-                        className="icp-forma-chip"
-                        title="Remover esta caixa salva"
-                        onClick={() => marcacaoAtual && aoRemoverForma(marcacaoAtual, indice)}
-                      >
-                        caixa {indice + 1} ×
-                      </button>
-                    ))}
-                    {formasRascunho.map((_, indice) => (
-                      <button
-                        type="button"
-                        key={`rascunho-${indice}`}
-                        className="icp-forma-chip"
-                        title="Remover do rascunho"
-                        onClick={() =>
-                          setFormasRascunho((atuais) =>
-                            atuais.filter((__, posicao) => posicao !== indice),
-                          )
-                        }
-                      >
-                        nova {indice + 1} ×
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className="icp-marcacao-acoes">
-                  <button
-                    type="button"
-                    className="btn-sm btn-primary"
-                    onClick={salvarAnotacao}
-                    disabled={salvandoMarcacao}
-                  >
-                    {salvandoMarcacao
-                      ? 'Salvando...'
-                      : marcacaoAtual
-                        ? 'Salvar alterações'
-                        : 'Salvar anotação'}
-                  </button>
-                  {marcacaoAtual && (
-                    <button
-                      type="button"
-                      className="btn-sm"
-                      onClick={() => aoRemoverMarcacao(marcacaoAtual.id)}
-                    >
-                      Remover anotação
-                    </button>
-                  )}
-                  <button type="button" className="btn-sm" onClick={novaAnotacao}>
-                    Cancelar
-                  </button>
-                </div>
                 {erroMarcacao && <p className="icp-erro">{erroMarcacao}</p>}
                 {resultadoAmostra && (
                   <p className="icp-composicao">
