@@ -291,6 +291,29 @@ export interface IcpMarcacaoMutacaoResponse extends IcpMarcacoesResponse {
   resultado: IcpResultado
 }
 
+export interface IcpPremarcacao {
+  id: string
+  placa_id: string
+  amostra_id: string | null
+  km: number | null
+  tipo: number
+  severidade: string | null
+  severidade_pendente?: boolean
+  dedutivel: boolean
+  status: string
+  revisao_pendente: boolean
+  box?: IcpForma | null
+  area_m2?: number | null
+  confianca?: { detector?: number | null; classificador?: number | null }
+}
+
+export interface IcpPremarcacoesResponse {
+  viagem?: string
+  premarcacoes?: IcpPremarcacao[]
+  registros?: IcpPremarcacao[]
+  resumo?: Record<string, unknown> | null
+}
+
 export interface IcpLaudoItem {
   amostra: string
   rodovia: string | null

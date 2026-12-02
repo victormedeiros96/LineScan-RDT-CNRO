@@ -119,6 +119,7 @@ def gerar_premarcacoes(
 
     premarcacoes: dict[tuple[str, int], dict[str, Any]] = {}
     registros: list[dict[str, Any]] = []
+    registro_contador: dict[str, int] = {}
     descartadas = 0
     ignoradas_manual = 0
 
@@ -145,9 +146,13 @@ def gerar_premarcacoes(
         }
 
         if classe == "panela":
+            n = registro_contador.get(placa_id, 0)
+            registro_contador[placa_id] = n + 1
             registros.append(
                 {
                     **base,
+                    "id": f"{placa_id}-T20-{n}",
+                    "status": "pendente",
                     "tipo": 20,
                     "severidade": None,
                     "dedutivel": False,
@@ -169,6 +174,8 @@ def gerar_premarcacoes(
         chave = (placa_id, tipo)
         candidata = {
             **base,
+            "id": f"{placa_id}-T{tipo}",
+            "status": "pendente",
             "tipo": tipo,
             "severidade": "B",
             "severidade_pendente": True,
@@ -205,6 +212,145 @@ def gerar_premarcacoes(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return payload
+
+
+def _salvar(base: Path, payload: dict[str, Any]) -> None:
+    (Path(base) / ARQUIVO).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def _localizar(
+    payload: dict[str, Any], premarcacao_id: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    for grupo in ("premarcacoes", "registros"):
+        for item in payload.get(grupo, []):
+            if str(item.get("id")) == str(premarcacao_id):
+                return grupo, item
+    return None, None
+
+
+def obter(base: Path, premarcacao_id: str) -> dict[str, Any] | None:
+    payload = carregar_premarcacoes(base)
+    if payload is None:
+        return None
+    _, item = _localizar(payload, premarcacao_id)
+    return item
+
+
+def _total_amostra(base: Path, amostra_id: Any) -> int:
+    inventario = _carregar_inventario(base) or {}
+    for amostra in inventario.get("amostras", []):
+        if str(amostra.get("id")) == str(amostra_id):
+            return len(amostra.get("placas") or [])
+    return sum(
+        1
+        for placa in inventario.get("placas", [])
+        if str(placa.get("amostra_id")) == str(amostra_id)
+    )
+
+
+def editar(
+    base: Path,
+    premarcacao_id: str,
+    *,
+    tipo: int | None = None,
+    severidade: str | None = None,
+) -> dict[str, Any]:
+    """Edita tipo/severidade de uma pré-marcação dedutível ainda pendente."""
+    payload = carregar_premarcacoes(base)
+    if payload is None:
+        raise LookupError("Pré-marcações não encontradas para esta viagem.")
+    grupo, item = _localizar(payload, premarcacao_id)
+    if item is None:
+        raise LookupError(f"Pré-marcação não encontrada: {premarcacao_id}")
+    if grupo != "premarcacoes" or not item.get("dedutivel"):
+        raise ValueError("Registros (T20) não entram no cálculo e não são editáveis.")
+    if item.get("status") != "pendente":
+        raise ValueError("Pré-marcação já revisada.")
+
+    novo_tipo = int(item["tipo"]) if tipo is None else int(tipo)
+    if novo_tipo not in (8, 9):
+        raise ValueError("O tipo do reparo deve ser 8 (grande) ou 9 (pequeno).")
+    nova_sev = str(severidade or item.get("severidade") or "B").strip().upper()
+    if nova_sev not in ("B", "M", "A"):
+        raise ValueError("A severidade deve ser B, M ou A.")
+
+    item["tipo"] = novo_tipo
+    item["severidade"] = nova_sev
+    item["severidade_pendente"] = False
+    _salvar(base, payload)
+    return item
+
+
+def descartar(base: Path, premarcacao_id: str) -> dict[str, Any]:
+    """Marca uma pré-marcação/registro como descartado (não entra no ICP)."""
+    payload = carregar_premarcacoes(base)
+    if payload is None:
+        raise LookupError("Pré-marcações não encontradas para esta viagem.")
+    _, item = _localizar(payload, premarcacao_id)
+    if item is None:
+        raise LookupError(f"Pré-marcação não encontrada: {premarcacao_id}")
+    item["status"] = "descartada"
+    item["revisao_pendente"] = False
+    _salvar(base, payload)
+    return item
+
+
+def confirmar(
+    base: Path,
+    viagem_nome: str,
+    premarcacao_id: str,
+    *,
+    autor: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Confirma uma pré-marcação e recalcula a amostra (só se dedutível).
+
+    Reparos (T8/T9) viram marcação real via :mod:`icp_marcacoes` (com ``formas``
+    do box da detecção), disparando o recálculo da amostra. Buracos (T20) são
+    apenas confirmados como registro, sem afetar o cálculo.
+    """
+    payload = carregar_premarcacoes(base)
+    if payload is None:
+        raise LookupError("Pré-marcações não encontradas para esta viagem.")
+    _, item = _localizar(payload, premarcacao_id)
+    if item is None:
+        raise LookupError(f"Pré-marcação não encontrada: {premarcacao_id}")
+    if item.get("status") == "descartada":
+        raise ValueError("Pré-marcação já descartada.")
+    if item.get("status") == "confirmada":
+        return item, None
+
+    resultado: dict[str, Any] | None = None
+    if item.get("dedutivel"):
+        total = _total_amostra(base, item.get("amostra_id"))
+        if total <= 0:
+            raise ValueError("A amostra desta placa não tem placas para calcular.")
+        formas = [item["box"]] if item.get("box") else None
+        try:
+            marcacao, resultado = icp_marcacoes.adicionar(
+                base,
+                viagem_nome,
+                placa_id=str(item["placa_id"]),
+                amostra=str(item["amostra_id"]),
+                total_placas=total,
+                tipo=int(item["tipo"]),
+                severidade=item.get("severidade"),
+                km=item.get("km"),
+                formas=formas,
+                autor=autor,
+            )
+            item["marcacao_id"] = marcacao.get("id")
+        except PermissionError:
+            # Já existe marcação igual nesta placa: nada a duplicar.
+            pass
+
+    item["status"] = "confirmada"
+    item["revisao_pendente"] = False
+    item["confirmado_por"] = autor
+    item["confirmado_em"] = _agora()
+    _salvar(base, payload)
+    return item, resultado
 
 
 def carregar_premarcacoes(base: Path) -> dict[str, Any] | None:

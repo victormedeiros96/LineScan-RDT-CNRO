@@ -128,3 +128,97 @@ def test_json_persistido_e_valido(tmp_path: Path) -> None:
     )
     conteudo = json.loads((tmp_path / icp_premarcacoes.ARQUIVO).read_text(encoding="utf-8"))
     assert conteudo == payload
+
+
+def _escrever_inventario(tmp_path: Path) -> None:
+    inventario = {
+        "amostras": [{"id": "A001", "placas": ["P0001", "P0002"]}],
+        "placas": [
+            {"id": "P0001", "amostra_id": "A001"},
+            {"id": "P0002", "amostra_id": "A001"},
+        ],
+    }
+    (tmp_path / "icp_placas.json").write_text(
+        json.dumps(inventario), encoding="utf-8"
+    )
+
+
+def _gerar_padrao(tmp_path: Path) -> dict:
+    patologias = _patologias(
+        [_det("P0001", "remendo", 0.5), _det("P0003", "panela", 0.2)]
+    )
+    return icp_premarcacoes.gerar_premarcacoes(
+        tmp_path, patologias=patologias, inventario=_INVENTARIO, manuais=[]
+    )
+
+
+def test_editar_premarcacao_pendente(tmp_path: Path) -> None:
+    _gerar_padrao(tmp_path)
+    item = icp_premarcacoes.editar(
+        tmp_path, "P0001-T8", tipo=9, severidade="M"
+    )
+    assert item["tipo"] == 9
+    assert item["severidade"] == "M"
+    assert item["severidade_pendente"] is False
+    assert icp_premarcacoes.obter(tmp_path, "P0001-T8")["tipo"] == 9
+
+
+def test_editar_registro_t20_falha(tmp_path: Path) -> None:
+    import pytest
+
+    _gerar_padrao(tmp_path)
+    with pytest.raises(ValueError):
+        icp_premarcacoes.editar(tmp_path, "P0003-T20-0", tipo=8)
+
+
+def test_descartar_premarcacao(tmp_path: Path) -> None:
+    _gerar_padrao(tmp_path)
+    item = icp_premarcacoes.descartar(tmp_path, "P0001-T8")
+    assert item["status"] == "descartada"
+    assert item["revisao_pendente"] is False
+
+
+def test_confirmar_reparo_recalcula_amostra(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.services import icp_marcacoes
+
+    _gerar_padrao(tmp_path)
+    _escrever_inventario(tmp_path)
+    capturado: dict = {}
+
+    def _adicionar(base, viagem_nome, **kwargs):
+        capturado.update(kwargs)
+        return {"id": "M1"}, {"amostra": "A001", "icp": 100}
+
+    monkeypatch.setattr(icp_marcacoes, "adicionar", _adicionar)
+    item, resultado = icp_premarcacoes.confirmar(
+        tmp_path, "BR-364", "P0001-T8", autor="fiscal"
+    )
+
+    assert capturado["tipo"] == 8
+    assert capturado["severidade"] == "B"
+    assert capturado["total_placas"] == 2
+    assert capturado["formas"] == [{"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}]
+    assert item["status"] == "confirmada"
+    assert item["marcacao_id"] == "M1"
+    assert resultado == {"amostra": "A001", "icp": 100}
+
+
+def test_confirmar_registro_t20_nao_recalcula(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.services import icp_marcacoes
+
+    _gerar_padrao(tmp_path)
+    _escrever_inventario(tmp_path)
+
+    def _adicionar(*args, **kwargs):  # pragma: no cover - não deve ser chamado
+        raise AssertionError("T20 não deve gerar marcação no ICP")
+
+    monkeypatch.setattr(icp_marcacoes, "adicionar", _adicionar)
+    item, resultado = icp_premarcacoes.confirmar(tmp_path, "BR-364", "P0003-T20-0")
+
+    assert item["status"] == "confirmada"
+    assert resultado is None
+    assert item.get("marcacao_id") is None
