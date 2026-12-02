@@ -146,6 +146,54 @@ function paraCanvas(
   }
 }
 
+interface SvgBox {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+}
+
+/**
+ * Retângulo arrastado na visão padrão (coordenadas do SVG) → fração
+ * normalizada (0..1) no recorte da placa. O recorte é o crop do bbox da placa:
+ * x = lateral (linhas/cols do crop) e y = KM (topo = menor KM), enquanto no SVG
+ * o eixo x é o KM (invertido) e o y é a lateral.
+ */
+function svgParaForma(
+  rect: { x0: number; y0: number; x1: number; y1: number },
+  box: SvgBox,
+): IcpForma {
+  const largura = box.maxX - box.minX
+  const altura = box.maxY - box.minY
+  const lateralA = clamp01((rect.y0 - box.minY) / altura)
+  const lateralB = clamp01((rect.y1 - box.minY) / altura)
+  const kmA = clamp01((box.maxX - rect.x0) / largura)
+  const kmB = clamp01((box.maxX - rect.x1) / largura)
+  const r4 = (valor: number) => Math.round(valor * 10000) / 10000
+  return {
+    x: r4(Math.min(lateralA, lateralB)),
+    y: r4(Math.min(kmA, kmB)),
+    w: r4(Math.abs(lateralB - lateralA)),
+    h: r4(Math.abs(kmB - kmA)),
+  }
+}
+
+/** Fração no recorte da placa → retângulo na visão padrão (SVG). */
+function formaParaSvg(forma: IcpForma, box: SvgBox): Retangulo {
+  const largura = box.maxX - box.minX
+  const altura = box.maxY - box.minY
+  const y1 = box.minY + forma.x * altura
+  const y2 = box.minY + (forma.x + forma.w) * altura
+  const x1 = box.maxX - forma.y * largura
+  const x2 = box.maxX - (forma.y + forma.h) * largura
+  return {
+    x: Math.min(x1, x2),
+    y: Math.min(y1, y2),
+    width: Math.abs(x2 - x1),
+    height: Math.abs(y2 - y1),
+  }
+}
+
 function placaVirtual(placa: IcpPlaca): boolean {
   return placa.origem_juntas === 'virtual' || placa.origem_largura === 'virtual'
 }
@@ -564,6 +612,24 @@ export function IcpView() {
         (item): item is { placa: IcpPlaca; pontos: PontoCanvas[] } => item.pontos !== null,
       )
   }, [faixaAtual, placasDaFaixa])
+
+  /**
+   * Caixa (em coordenadas do SVG da visão padrão) da placa selecionada. Serve
+   * para desenhar a ocorrência sobre a imagem normal e converter para o
+   * referencial normalizado do recorte da placa (que é o bbox da placa).
+   */
+  const placaSvgBox = useMemo(() => {
+    const alvo = poligonosPlacas.find(({ placa }) => placa.id === placaSelecionada)
+    if (!alvo || alvo.pontos.length === 0) return null
+    const xs = alvo.pontos.map((ponto) => ponto.x)
+    const ys = alvo.pontos.map((ponto) => ponto.y)
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+    if (maxX - minX <= 0 || maxY - minY <= 0) return null
+    return { minX, maxX, minY, maxY }
+  }, [poligonosPlacas, placaSelecionada])
 
   const resumo = useMemo(() => {
     if (resultados.length === 0) return null
@@ -1078,42 +1144,50 @@ export function IcpView() {
     [marcacoesDaPlaca],
   )
 
-  const pontoNormalizado = (
+  const pontoSvg = (
     event: ReactPointerEvent<SVGSVGElement>,
-  ): { x: number; y: number } => {
-    const caixa = event.currentTarget.getBoundingClientRect()
-    if (caixa.width === 0 || caixa.height === 0) return { x: 0, y: 0 }
-    return {
-      x: clamp01((event.clientX - caixa.left) / caixa.width),
-      y: clamp01((event.clientY - caixa.top) / caixa.height),
-    }
+  ): { x: number; y: number } | null => {
+    const svg = event.currentTarget
+    const ctm = svg.getScreenCTM()
+    if (!ctm) return null
+    const ponto = svg.createSVGPoint()
+    ponto.x = event.clientX
+    ponto.y = event.clientY
+    const local = ponto.matrixTransform(ctm.inverse())
+    return { x: local.x, y: local.y }
   }
 
   const aoIniciarDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!modoDesenho) return
+    if (!modoDesenho || !placaSvgBox) return
     event.preventDefault()
-    const ponto = pontoNormalizado(event)
+    event.stopPropagation()
+    const ponto = pontoSvg(event)
+    if (!ponto) return
     event.currentTarget.setPointerCapture?.(event.pointerId)
     setArrasto({ x0: ponto.x, y0: ponto.y, x1: ponto.x, y1: ponto.y })
   }
 
   const aoMoverDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!arrasto) return
-    const ponto = pontoNormalizado(event)
+    const ponto = pontoSvg(event)
+    if (!ponto) return
     setArrasto({ ...arrasto, x1: ponto.x, y1: ponto.y })
   }
 
   const aoFinalizarDesenho = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!arrasto) return
-    const ponto = pontoNormalizado(event)
-    const x = Math.min(arrasto.x0, ponto.x)
-    const y = Math.min(arrasto.y0, ponto.y)
-    const w = Math.abs(ponto.x - arrasto.x0)
-    const h = Math.abs(ponto.y - arrasto.y0)
+    const ponto = pontoSvg(event)
     setArrasto(null)
-    if (w < 0.01 || h < 0.01) return
-    const r4 = (valor: number) => Math.round(valor * 10000) / 10000
-    setFormasRascunho((atuais) => [...atuais, { x: r4(x), y: r4(y), w: r4(w), h: r4(h) }])
+    if (!ponto || !placaSvgBox) return
+    const retangulo = {
+      x0: Math.min(arrasto.x0, ponto.x),
+      y0: Math.min(arrasto.y0, ponto.y),
+      x1: Math.max(arrasto.x0, ponto.x),
+      y1: Math.max(arrasto.y0, ponto.y),
+    }
+    const forma = svgParaForma(retangulo, placaSvgBox)
+    if (forma.w < 0.01 || forma.h < 0.01) return
+    setFormasRascunho((atuais) => [...atuais, forma])
   }
 
   const aoRemoverForma = useCallback(async (marcacao: IcpMarcacao, indice: number) => {
@@ -1613,6 +1687,28 @@ export function IcpView() {
                 Próxima ▶
               </button>
               <button type="button" className="btn-sm" onClick={() => setZoom(100)}>Resetar zoom</button>
+              <button
+                type="button"
+                className={`btn-sm${modoDesenho ? ' is-active' : ''}`}
+                onClick={() => setModoDesenho((atual) => !atual)}
+                disabled={!placaSelecionada || !placaSvgBox}
+                title={
+                  placaSelecionada
+                    ? 'Arraste sobre a imagem para desenhar a caixa da ocorrência desta placa'
+                    : 'Selecione uma placa para desenhar a ocorrência'
+                }
+              >
+                {modoDesenho ? 'Desenhando caixa…' : 'Desenhar caixa'}
+              </button>
+              {formasRascunho.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-sm"
+                  onClick={() => setFormasRascunho([])}
+                >
+                  Limpar rascunho ({formasRascunho.length})
+                </button>
+              )}
             </div>
           </div>
 
@@ -1642,6 +1738,11 @@ export function IcpView() {
                 <svg
                   className="annotation-svg-layer"
                   viewBox={`0 0 ${faixaAtual?.altura_px ?? 5120} 4096`}
+                  style={{ cursor: modoDesenho ? 'crosshair' : 'default' }}
+                  onPointerDown={aoIniciarDesenho}
+                  onPointerMove={aoMoverDesenho}
+                  onPointerUp={aoFinalizarDesenho}
+                  onPointerCancel={() => setArrasto(null)}
                 >
                   {modoVisao === 'inspecao' && (
                     <>
@@ -1742,8 +1843,10 @@ export function IcpView() {
                           stroke={cor}
                           strokeWidth={selecionada ? 7 : 3}
                           strokeDasharray={virtual ? '18 12' : undefined}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => abrirPlaca(placa.id)}
+                          style={{ cursor: modoDesenho ? 'crosshair' : 'pointer' }}
+                          onClick={() => {
+                            if (!modoDesenho) abrirPlaca(placa.id)
+                          }}
                         >
                           <title>
                             {placa.id} · {formatarNumero(placa.comprimento_m, 2)} m
@@ -1763,6 +1866,60 @@ export function IcpView() {
                       </g>
                     )
                   })}
+                  {placaSvgBox && (
+                    <>
+                      {formasDaPlaca.map(({ marcacao, forma, indice }) => {
+                        const rect = formaParaSvg(forma, placaSvgBox)
+                        return (
+                          <rect
+                            key={`${marcacao.id}-${indice}`}
+                            x={rect.x}
+                            y={rect.y}
+                            width={rect.width}
+                            height={rect.height}
+                            fill={`${corForma(marcacao)}33`}
+                            stroke={corForma(marcacao)}
+                            strokeWidth={3}
+                            pointerEvents="none"
+                          >
+                            <title>
+                              {`${marcacao.tipo} — ${DEFEITO_NOMES[marcacao.tipo] ?? 'Defeito'} (${marcacao.severidade})`}
+                            </title>
+                          </rect>
+                        )
+                      })}
+                      {formasRascunho.map((forma, indice) => {
+                        const rect = formaParaSvg(forma, placaSvgBox)
+                        return (
+                          <rect
+                            key={`rascunho-${indice}`}
+                            x={rect.x}
+                            y={rect.y}
+                            width={rect.width}
+                            height={rect.height}
+                            fill="rgba(99, 102, 241, 0.2)"
+                            stroke="#6366f1"
+                            strokeWidth={3}
+                            strokeDasharray="18 12"
+                            pointerEvents="none"
+                          />
+                        )
+                      })}
+                      {arrasto && (
+                        <rect
+                          x={Math.min(arrasto.x0, arrasto.x1)}
+                          y={Math.min(arrasto.y0, arrasto.y1)}
+                          width={Math.abs(arrasto.x1 - arrasto.x0)}
+                          height={Math.abs(arrasto.y1 - arrasto.y0)}
+                          fill="rgba(99, 102, 241, 0.15)"
+                          stroke="#6366f1"
+                          strokeWidth={3}
+                          strokeDasharray="18 12"
+                          pointerEvents="none"
+                        />
+                      )}
+                    </>
+                  )}
                 </svg>
               </div>
             </div>
@@ -1817,11 +1974,6 @@ export function IcpView() {
                               className="icp-recorte-overlay"
                               viewBox="0 0 1 1"
                               preserveAspectRatio="none"
-                              style={{ cursor: modoDesenho ? 'crosshair' : 'default' }}
-                              onPointerDown={aoIniciarDesenho}
-                              onPointerMove={aoMoverDesenho}
-                              onPointerUp={aoFinalizarDesenho}
-                              onPointerCancel={() => setArrasto(null)}
                             >
                               {formasDaPlaca.map(({ marcacao, forma, indice }) => (
                                 <rect
@@ -1854,43 +2006,12 @@ export function IcpView() {
                                   vectorEffect="non-scaling-stroke"
                                 />
                               ))}
-                              {arrasto && (
-                                <rect
-                                  x={Math.min(arrasto.x0, arrasto.x1)}
-                                  y={Math.min(arrasto.y0, arrasto.y1)}
-                                  width={Math.abs(arrasto.x1 - arrasto.x0)}
-                                  height={Math.abs(arrasto.y1 - arrasto.y0)}
-                                  fill="rgba(99, 102, 241, 0.15)"
-                                  stroke="#6366f1"
-                                  strokeWidth={2}
-                                  strokeDasharray="5 3"
-                                  vectorEffect="non-scaling-stroke"
-                                />
-                              )}
                             </svg>
-                          </div>
-                          <div className="icp-recorte-toolbar">
-                            <button
-                              type="button"
-                              className={`btn-sm${modoDesenho ? ' is-active' : ''}`}
-                              onClick={() => setModoDesenho((atual) => !atual)}
-                            >
-                              {modoDesenho ? 'Desenhando caixa…' : 'Desenhar caixa'}
-                            </button>
-                            {formasRascunho.length > 0 && (
-                              <button
-                                type="button"
-                                className="btn-sm"
-                                onClick={() => setFormasRascunho([])}
-                              >
-                                Limpar rascunho ({formasRascunho.length})
-                              </button>
-                            )}
                           </div>
                           <p className="icp-recorte-dica">
                             {formasRascunho.length > 0
                               ? `${formasRascunho.length} caixa(s) no rascunho — "Marcar nesta placa" salva junto da marcação.`
-                              : 'Ative "Desenhar caixa" e arraste sobre o defeito no recorte da placa. Pode haver mais de uma caixa por placa.'}
+                              : 'Use "Desenhar caixa" e arraste sobre a imagem da visão padrão, com a placa selecionada. Pode haver mais de uma caixa por placa.'}
                           </p>
                         </>
                       ) : (
