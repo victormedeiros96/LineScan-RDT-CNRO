@@ -106,6 +106,8 @@ soft delete e/ou restore do backup (ver abaixo).
 | `icp_import.py` | Importação das fichas de inspeção ICP (XLSX/CSV) e cálculo por amostra (RDT1-17) |
 | `icp_trecho.py` | ICP do trecho por inspeção total/amostragem e recálculo de `n` (RDT1-25) |
 | `icp_laudo.py` | Laudo do ICP com as seções do item 5.5 e amostras com ICP ≤ 40 (RDT1-26) |
+| `icp_patologia.py` | Detecção de patologias por placa nas ROIs do rígido (patologia_v1, RDT1-65) |
+| `icp_premarcacoes.py` | Pré-marcações automáticas e revisão/confirmação antes do ICP (RDT1-66/67) |
 | `planilha_import.py` | Importação da planilha de afundamento das trilhas de roda (TRI/TRE) |
 | `routes_folders.py` | API principal (trabalhos, análise, uploads) |
 | `routes_reports.py` | Relatórios e exportação |
@@ -951,6 +953,59 @@ Validação BR-364 (rede periódica): 120 m com período de **5,12 m** gera 23
 placas; com **4,10 m** gera 29 placas (`backend/tests/test_icp_placas.py`). A
 validação por juntas cobre vãos variáveis na mesma viagem (5,12 / 5,10 / 4,78 /
 5,50 m), confirmando que o tamanho não é fixo (`gerar_placas_por_juntas`).
+
+### Autorotulagem assistida de patologias do rígido (patologia_v1 — RDT1-63/65/66/67)
+
+O ICP passou a ter uma etapa de **pré-rotulagem assistida** com o pacote
+`patologia_v1` (detector YOLO26n de 1 classe `patologia` + classificador
+YOLO26n-cls `otherwise`/`panela`/`remendo`). O pacote foi **vendorizado** para
+`modelos/icp/` (pesos `.pt`, `metadata.json`, docs e `NOTICE`); o código vive em
+`backend/src/services/patologia_v1/`. Não há dependência do repositório externo
+de origem — ele pode ser removido sem afetar o sistema (RDT1-63).
+
+**Fluxo no job do rígido:**
+
+1. após gerar as placas/ROIs (`icp_rois/`), `icp_patologia.py` roda o pipeline
+   em **cada ROI** (associação `placa_id` direta) e grava
+   `dados/<viagem>/icp_patologias.json` (classe, confianças, box, área, KM);
+2. `icp_premarcacoes.py` converte as detecções em
+   `dados/<viagem>/icp_premarcacoes.json` (`origem=auto`, pendentes de revisão),
+   aplicando o mapeamento normativo:
+
+   | Classe | Código | Regra | Entra no ICP? |
+   |---|---|---|---|
+   | `remendo` | **T8** | área > 0,45 m² | Sim (após confirmar) |
+   | `remendo` | **T9** | área ≤ 0,45 m² | Sim (após confirmar) |
+   | `panela` | **T20 Buracos** | registro complementar | **Não** (não dedutível) |
+   | `otherwise` | — | descartado | Não |
+
+   Fontes: DNIT 060/2004-PRO, Anexo E (itens 8, 9 e 20); DNIT 061/2004-TER
+   §3.8/§3.9; DNIT 062/2004-PRO.
+
+3. na tela do ICP, o painel **“Pré-marcações automáticas”** lista as pendentes
+   por placa/amostra, com a confiança e ações de **editar** (tipo T8/T9 e
+   severidade B/M/A), **confirmar** e **descartar** (RDT1-67);
+4. **confirmar um reparo** cria a marcação real via `icp_marcacoes` (com o box
+   da detecção em `formas`) e **recalcula a amostra**; `panela` (T20) só é
+   confirmada como registro, sem alterar o cálculo. Nada entra no ICP sem
+   revisão humana.
+
+API: `GET /api/relatorios/icp/{viagem}/premarcacoes`,
+`PATCH .../premarcacoes/{id}`, `POST .../premarcacoes/{id}/confirmar` e
+`POST .../premarcacoes/{id}/descartar`.
+
+**Limitações (do pacote original):** recall ~31% para objetos < 0,1% da imagem;
+`panela` com recall ~0,49 (metade vira `remendo`); `otherwise` filtra só ~6% dos
+falsos positivos do detector; treino em recortes 2048² de varredura de rígido.
+Por isso o uso é **assistido** (sugestão + revisão), nunca piloto automático.
+Recomendação provisória de limiar: detector `conf=0,40`; destacar para revisão
+quando `cls_conf < 0,60`. Reexecutar o job sobrescreve `icp_premarcacoes.json`
+(descartadas podem reaparecer); confirmações já viram marcações reais e não
+duplicam.
+
+Regressão: `backend/tests/test_patologia_v1_*`, `test_icp_patologia.py`,
+`test_icp_premarcacoes.py`, `test_api_icp_premarcacoes.py` e o e2e
+`test_e2e_autorotulagem_icp.py` (auto confirmado == marcação manual).
 
 ### Catálogo de classes de defeitos do ICP (RDT1-50)
 
