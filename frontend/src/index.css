@@ -2676,6 +2676,29 @@ html.light body {
   flex-wrap: wrap;
 }
 
+.icp-classe-campos {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.icp-classe-campos label {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.icp-classe-campos select {
+  width: 100%;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .icp-marcacao-form select {
   flex: 1 1 90px;
   min-width: 80px;

@@ -922,8 +922,14 @@ detalhe. O fluxo de rotulagem é o do CVAT: escolhe-se o **rótulo ativo**
 sobre a **imagem real**: a placa sob o retângulo é detectada, o retângulo é
 convertido para as coordenadas normalizadas do recorte/bbox e a anotação é
 **criada na hora** (sem botão Salvar). Desenhar de novo com o mesmo rótulo na
-mesma placa apenas acrescenta caixas à anotação existente. A geometria dos tipos
-2/7/14/3/12 fica no painel de **propriedades** do objeto selecionado
+mesma placa apenas acrescenta caixas à anotação existente. Cada caixa é
+**editável na imagem** no estilo CVAT: clicar seleciona, arrastar o corpo move,
+os quatro cantos brancos redimensionam (padrão dos handles do editor do IGG) e o
+clique direito abre o menu **Trocar classe** (1–18). A classe também pode ser
+trocada no painel de **propriedades** do objeto selecionado, que traz os
+seletores de tipo/severidade. Cada caixa mostra seu **rótulo** (tipo, severidade
+e nome do defeito) e é colorida **pela classe** (tipo), para distinguir as
+ocorrências na imagem. A geometria dos tipos 2/7/14/3/12 fica no painel
 ("Atualizar objeto"); remover a última caixa remove o objeto. Regressão em
 `backend/tests/test_icp_marcacoes.py`.
 
@@ -1196,8 +1202,11 @@ exportar o laudo.
   a geometria dos tipos 2/7/14/3/12 ("Atualizar objeto"); o ICP da amostra é
   recalculado na hora (`/marcacoes`, RDT1-23) e o resumo mostra a composição
   (ficha × manual). Desenhar de novo com o mesmo rótulo na mesma placa acrescenta
-  caixas ao mesmo objeto; remover a última caixa remove o objeto. A cor da caixa
-  segue a severidade (A/M/B).
+  caixas ao mesmo objeto; remover a última caixa remove o objeto. As caixas são
+  editáveis na imagem no padrão CVAT: arrastar o corpo move, os cantos
+  redimensionam (mesmos handles do editor do IGG) e o clique direito abre o menu
+  de **troca de classe**. Cada caixa traz um **rótulo** (tipo-severidade + nome)
+  e a cor segue a **classe (tipo)**, para distinguir as ocorrências na imagem.
 * **Exportar laudo** — `GET /api/relatorios/icp/{viagem}/exportar` devolve um
   CSV com uma linha por defeito (amostra, metadados, tipo/defeito, severidade,
   densidade, placas afetadas, VD) e as colunas de resumo (VDT, q, VDC, ICP,
