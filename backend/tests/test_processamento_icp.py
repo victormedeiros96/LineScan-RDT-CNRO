@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.api.routes_folders import _normalizar_juntas
+from src.api.routes_folders import _normalizar_juntas, _normalizar_tamanho_amostra
 from src.jobs import _processar_imagens, _processar_placas_icp
 from src.services import image_processor as ip
 
@@ -267,3 +267,84 @@ def test_normalizar_juntas_aceita_campos_validos() -> None:
 def test_normalizar_juntas_rejeita_periodo_invalido() -> None:
     with pytest.raises(ValueError):
         _normalizar_juntas({"periodo_m": 0})
+
+
+# ── Tamanho da amostra do ICP (RDT1-72) ──────────────────────────────────────
+def test_processar_placas_icp_respeita_tamanho_amostra(tmp_path: Path) -> None:
+    base = tmp_path / "viagem"
+    base.mkdir()
+    _escrever_metas(base)
+
+    resultado = _processar_placas_icp(
+        base,
+        _settings(tmp_path),
+        {"periodo_m": 5.12, "fase_m": 0.0},
+        tamanho_amostra=12,
+    )
+
+    inventario = json.loads((base / "icp_placas.json").read_text(encoding="utf-8"))
+    assert inventario["tamanho_amostra"] == 12
+    assert [a["n_placas"] for a in inventario["amostras"]] == [12, 11]
+    assert resultado["inventario_resumo"]["tamanho_amostra"] == 12
+
+
+def test_processar_placas_icp_tamanho_amostra_default_20(tmp_path: Path) -> None:
+    base = tmp_path / "viagem"
+    base.mkdir()
+    _escrever_metas(base)
+
+    _processar_placas_icp(base, _settings(tmp_path), {"periodo_m": 5.12})
+
+    inventario = json.loads((base / "icp_placas.json").read_text(encoding="utf-8"))
+    assert inventario["tamanho_amostra"] == 20
+    assert [a["n_placas"] for a in inventario["amostras"]] == [20, 3]
+
+
+def test_job_icp_propaga_e_persiste_tamanho_amostra(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import src.jobs as jobs
+
+    capturado: dict = {}
+
+    def fake_placas(destino, settings, juntas=None, tamanho_amostra=None):
+        capturado["tamanho_amostra"] = tamanho_amostra
+        return {}
+
+    monkeypatch.setattr(jobs, "get_settings", lambda: _settings(tmp_path))
+    monkeypatch.setattr(jobs, "processar_pasta", lambda *a, **kw: [])
+    monkeypatch.setattr(jobs.viagem_store, "persistir_viagem", lambda **kw: None)
+    monkeypatch.setattr(jobs, "_processar_placas_icp", fake_placas)
+
+    origem = tmp_path / "origem"
+    origem.mkdir()
+    _processar_imagens(
+        pasta_origem=str(origem),
+        viagem_nome="viagem_icp",
+        km_inicial=0.0,
+        tipo_analise="icp",
+        tamanho_amostra=12,
+    )
+
+    assert capturado["tamanho_amostra"] == 12
+    config = json.loads(
+        (tmp_path / "dados" / "viagem_icp" / "viagem_config.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert config["tamanho_amostra"] == 12
+
+
+def test_normalizar_tamanho_amostra() -> None:
+    assert _normalizar_tamanho_amostra(None) == 20
+    assert _normalizar_tamanho_amostra(12) == 12
+    assert _normalizar_tamanho_amostra("12") == 12
+    assert _normalizar_tamanho_amostra(12.0) == 12
+    with pytest.raises(ValueError):
+        _normalizar_tamanho_amostra(0)
+    with pytest.raises(ValueError):
+        _normalizar_tamanho_amostra(-1)
+    with pytest.raises(ValueError):
+        _normalizar_tamanho_amostra(12.5)
+    with pytest.raises(TypeError):
+        _normalizar_tamanho_amostra(True)

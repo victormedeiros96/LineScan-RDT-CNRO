@@ -29,6 +29,8 @@ export function Processing() {
       v.sentido,
       v.faixa,
       analysisType ?? 'igg',
+      undefined,
+      v.tamanho_amostra,
     )
       .then(() => {
         reset()

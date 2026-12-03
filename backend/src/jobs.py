@@ -70,6 +70,7 @@ def processar_imagens_job(
     faixa: int | None = None,
     tipo_analise: str = "igg",
     juntas: dict | None = None,
+    tamanho_amostra: int | None = None,
 ) -> dict:
     return _executar_job(
         _processar_imagens,
@@ -82,6 +83,7 @@ def processar_imagens_job(
         faixa=faixa,
         tipo_analise=tipo_analise,
         juntas=juntas,
+        tamanho_amostra=tamanho_amostra,
     )
 
 
@@ -95,6 +97,7 @@ def _processar_imagens(
     faixa: int | None = None,
     tipo_analise: str = "igg",
     juntas: dict | None = None,
+    tamanho_amostra: int | None = None,
 ) -> dict:
     import json as _json
     settings = get_settings()
@@ -112,6 +115,14 @@ def _processar_imagens(
             "O modo ICP exige 'km_inicial' para posicionar as placas no trecho."
         )
 
+    if tipo_analise == "icp":
+        # Placas por amostra; default = preferência da DNIT 062/2004-PRO (20).
+        tamanho_amostra = int(tamanho_amostra or icp_placas.TAMANHO_AMOSTRA)
+        if tamanho_amostra < 1:
+            raise ValueError("'tamanho_amostra' deve ser >= 1")
+    else:
+        tamanho_amostra = None
+
     config = {
         "nome": viagem_nome,
         "km_inicial": km_inicial,
@@ -123,6 +134,8 @@ def _processar_imagens(
     }
     if juntas:
         config["juntas"] = juntas
+    if tamanho_amostra is not None:
+        config["tamanho_amostra"] = tamanho_amostra
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "viagem_config.json").write_text(_json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -172,7 +185,11 @@ def _processar_imagens(
     if tipo_analise == "icp":
         _set_progress(len(lotes), len(lotes), "Calibrando juntas e montando placas (ICP)")
         try:
-            resultado.update(_processar_placas_icp(destino, settings, juntas))
+            resultado.update(
+                _processar_placas_icp(
+                    destino, settings, juntas, tamanho_amostra=tamanho_amostra
+                )
+            )
             resultado["placas_geradas"] = True
         except Exception as exc:
             # Fallback explícito: sem imagens/faixas, sem calibração ou com
@@ -195,8 +212,14 @@ def _processar_placas_icp(
     destino: Path,
     settings,
     juntas: dict | None = None,
+    tamanho_amostra: int | None = None,
 ) -> dict:
     """Calibra as juntas e materializa placas/amostras/ROIs do trecho (ICP)."""
+    # Placas por amostra; default = preferência da DNIT 062/2004-PRO (20).
+    tamanho_amostra = int(tamanho_amostra or icp_placas.TAMANHO_AMOSTRA)
+    if tamanho_amostra < 1:
+        raise ValueError("'tamanho_amostra' deve ser >= 1")
+
     faixas = icp_placas.listar_faixas(destino)
     if not faixas:
         raise ValueError(
@@ -261,6 +284,7 @@ def _processar_placas_icp(
             fase_m=float(calibracao.get("fase_m") or 0.0) if usar_rede else 0.0,
             mm_por_px_x=icp_placas.MM_POR_PX,
             mm_por_px_y=icp_placas.MM_POR_PX,
+            tamanho_amostra=tamanho_amostra,
         )
     elif calibracao.get("juntas_geometria"):
         # Placas montadas a partir das juntas realmente segmentadas na imagem:
@@ -272,6 +296,7 @@ def _processar_placas_icp(
             calibracao=calibracao,
             mm_por_px_x=icp_placas.MM_POR_PX,
             mm_por_px_y=icp_placas.MM_POR_PX,
+            tamanho_amostra=tamanho_amostra,
         )
     else:
         inventario = icp_placas.montar_inventario(
@@ -279,6 +304,7 @@ def _processar_placas_icp(
             periodo_m=float(calibracao["periodo_m"]),
             fase_m=float(calibracao.get("fase_m") or 0.0),
             calibracao=calibracao,
+            tamanho_amostra=tamanho_amostra,
         )
     total_rois = icp_placas.salvar_rois(destino, faixas, inventario["placas"])
     icp_placas.salvar_inventario(destino, inventario)

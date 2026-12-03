@@ -193,7 +193,8 @@ O IGG é calculado por quilômetro conforme a metodologia de avaliação de pavi
 O cálculo fica em `backend/src/services/icp_calculator.py`; as curvas e correções
 ficam em `icp_curvas.py`, transcritas das fórmulas fechadas das planilhas
 **ICP Pedágio (Com Fórmula)** (Anexo II.1–II.9 e PPV01), repassadas pela
-concessionária no card RDT1-3. O motor é por **amostra** (até 20 placas) e foi
+concessionária no card RDT1-3. O motor é por **amostra** (padrão 20 placas,
+configurável no processamento) e foi
 travado por regressão com **108/108 amostras** dessas planilhas em
 `backend/tests/test_icp_calculator.py` (fixture em `backend/tests/fixtures/`).
 
@@ -804,8 +805,12 @@ depende de GPU: a geometria roda em CPU. Há duas origens de geometria:
 * **Coordenadas** — cada canto volta para a faixa original de 5 m
   (`pontos_faixa`: arquivo, `x`, `y`) e também é exposto em `poligono_m`
   (`x_m`, `km`). O topo da faixa é o menor KM.
-* **Amostras** — placas ordenadas por KM são agrupadas de 20 em 20; cada placa
-  recebe `amostra_id`.
+* **Amostras** — placas ordenadas por KM são agrupadas de `tamanho_amostra` em
+  `tamanho_amostra` placas (padrão **20**, o valor preferencial da DNIT
+  062/2004-PRO, nota 1 da Ficha de Inspeção); cada placa recebe `amostra_id`.
+  O tamanho é configurável por processamento (ver RDT1-72) e fica gravado em
+  `icp_placas.json`; fichas importadas continuam usando o total de placas da
+  própria planilha (ex.: 12 na concessionária).
 * **Persistência** — inventário em `dados/<viagem>/icp_placas.json` e, quando
   os PNGs das faixas existem, ROI por placa em `dados/<viagem>/icp_rois/`.
   O recorte clampa os cantos à faixa e usa folga mínima de 1 px; uma placa
@@ -1121,9 +1126,15 @@ O cartão **ICP** inicia o mesmo fluxo das imagens (configuração → upload �
 processamento), mas passa `tipo_analise = "icp"` para a API. O job então:
 
 1. concatena **todas as faixas de 5 m em contínuo** (sem pular blocos e sem a
-   amostragem 25/50 do IGG), porque as amostras do ICP são grupos de 20 placas;
+   amostragem 25/50 do IGG), porque as amostras do ICP agrupam várias placas;
 2. calibra as juntas do trecho e materializa o inventário de placas, as amostras
    e as ROIs (`icp_placas.json`, `icp_juntas.json`, `icp_rois/`).
+
+O corpo do `POST /api/pastas/processar` aceita `tamanho_amostra` (inteiro ≥ 1)
+para o ICP, com **padrão 20** (DNIT 062/2004-PRO: "de preferência 20"). O valor
+é propagado ao job e gravado em `viagem_config.json` e `icp_placas.json`; no
+IGG é ignorado. Fichas importadas **não** usam esse campo: valem as placas da
+ficha (`C60`), então uma ficha com 12 placas continua calculando sobre 12.
 
 A calibração (`backend/src/services/icp_juntas.py`) aceita, nesta ordem:
 

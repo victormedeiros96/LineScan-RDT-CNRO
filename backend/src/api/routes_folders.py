@@ -9,7 +9,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.config import Settings
 from src.core.dependencies import get_settings_dep
-from src.services import analise_store, icp_display, job_store, viagem_store
+from src.services import (
+    analise_store,
+    icp_display,
+    icp_placas,
+    job_store,
+    viagem_store,
+)
 from src.services.image_processor import calcular_km_faixa
 from src.utils.tipo_pista import normalizar_tipo_pista
 
@@ -44,6 +50,25 @@ def _get_queue(settings: Settings) -> Queue:
 def _normalizar_viagem(nome: str) -> str:
     """Remove espaços em branco das bordas do nome da viagem."""
     return nome.strip() if nome else ""
+
+
+def _normalizar_tamanho_amostra(valor: object) -> int:
+    """Valida as placas por amostra do ICP (DNIT 062: de preferência 20)."""
+    if valor is None:
+        return icp_placas.TAMANHO_AMOSTRA
+    if isinstance(valor, bool):
+        raise TypeError("'tamanho_amostra' deve ser um inteiro")
+    if isinstance(valor, int):
+        inteiro = valor
+    elif isinstance(valor, float) and valor.is_integer():
+        inteiro = int(valor)
+    elif isinstance(valor, str) and valor.strip().lstrip("+").isdigit():
+        inteiro = int(valor.strip())
+    else:
+        raise ValueError("'tamanho_amostra' deve ser um inteiro >= 1")
+    if inteiro < 1:
+        raise ValueError("'tamanho_amostra' deve ser >= 1")
+    return inteiro
 
 
 def _normalizar_juntas(juntas: dict) -> dict:
@@ -156,6 +181,17 @@ async def processar_imagens(
     if tipo_analise not in ("igg", "icp"):
         raise HTTPException(400, "Campo 'tipo_analise' deve ser 'igg' ou 'icp'")
 
+    # Tamanho da amostra do ICP (placas por amostra). Só se aplica ao rígido; no
+    # IGG é ignorado. Default: preferência da DNIT 062/2004-PRO (20).
+    tamanho_amostra: int | None = None
+    if tipo_analise == "icp":
+        try:
+            tamanho_amostra = _normalizar_tamanho_amostra(
+                body.get("tamanho_amostra")
+            )
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"Tamanho da amostra inválido: {e}")
+
     juntas = body.get("juntas")
     if juntas is not None:
         if not isinstance(juntas, dict):
@@ -191,6 +227,8 @@ async def processar_imagens(
     }
     if juntas:
         meta["juntas"] = juntas
+    if tamanho_amostra is not None:
+        meta["tamanho_amostra"] = tamanho_amostra
     job = queue.enqueue(
         "src.jobs.processar_imagens_job",
         pasta_origem=str(origem),
@@ -202,6 +240,7 @@ async def processar_imagens(
         faixa=faixa,
         tipo_analise=tipo_analise,
         juntas=juntas,
+        tamanho_amostra=tamanho_amostra,
         job_timeout=7200 if tipo_analise == "icp" else 3600,
         result_ttl=-1,
         failure_ttl=-1,
