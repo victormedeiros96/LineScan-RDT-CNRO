@@ -100,6 +100,7 @@ export async function processarPasta(
   faixa?: number | null,
   tipoAnalise: 'igg' | 'icp' = 'igg',
   juntas?: Record<string, unknown>,
+  tamanhoAmostra?: number,
 ): Promise<JobEnqueueResponse> {
   const { data } = await api.post('/pastas/processar', {
     pasta_origem: pastaOrigem,
@@ -111,6 +112,7 @@ export async function processarPasta(
     faixa: faixa,
     tipo_analise: tipoAnalise,
     juntas,
+    tamanho_amostra: tamanhoAmostra,
   })
   return data
 }

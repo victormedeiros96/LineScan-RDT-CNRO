@@ -15,6 +15,7 @@ export function ViagemConfigForm() {
     sentido: 'crescente',
     tipo_faixa: 'simples',
     faixa: null,
+    tamanho_amostra: 20,
   })
 
   function handleSubmit(e: FormEvent) {
@@ -160,6 +161,31 @@ export function ViagemConfigForm() {
                 </div>
               </div>
             )}
+
+            {analysisType === 'icp' && (
+              <div className="form-group">
+                <label>Placas por amostra (ICP)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={form.tamanho_amostra ?? 20}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      tamanho_amostra: Math.max(
+                        1,
+                        Number.parseInt(e.target.value, 10) || 20,
+                      ),
+                    })
+                  }
+                />
+                <small>
+                  A DNIT 062/2004-PRO prefere 20. Fichas importadas mantêm o
+                  total de placas da própria planilha.
+                </small>
+              </div>
+            )}
           </div>
 
           <div className="config-resumo">
@@ -169,6 +195,9 @@ export function ViagemConfigForm() {
               <li><strong>Trecho:</strong> KM {form.km_inicial.toFixed(2)}{form.km_final !== null ? ` até KM ${form.km_final.toFixed(2)}` : ''}</li>
               <li><strong>Sentido:</strong> {form.sentido === 'crescente' ? 'Crescente ↑' : 'Decrescente ↓'}</li>
               <li><strong>Pista:</strong> {form.tipo_faixa === 'simples' ? 'Simples' : `Duplicada — Faixa ${form.faixa}`}</li>
+              {analysisType === 'icp' && (
+                <li><strong>Placas por amostra:</strong> {form.tamanho_amostra ?? 20}</li>
+              )}
             </ul>
           </div>
 

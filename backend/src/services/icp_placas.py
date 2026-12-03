@@ -21,7 +21,8 @@ Convenções de coordenadas usadas pelo sistema:
 A saída é o *inventário de placas*: uma placa por intervalo entre juntas
 consecutivas, com id, KM, faixa, bloco, polígono em pixels do strip, polígono em
 metros/KM e os pontos projetados nas imagens originais das faixas. O inventário é
-agrupado em amostras de até 20 placas e persistido em
+agrupado em amostras de até ``tamanho_amostra`` placas (default 20 — valor
+preferencial da DNIT 062/2004-PRO) e persistido em
 ``dados/<viagem>/icp_placas.json``.
 """
 from __future__ import annotations
@@ -725,6 +726,7 @@ def montar_inventario(
     return {
         "norma": NORMA_ICP,
         "gerado_em": datetime.now(timezone.utc).isoformat(),
+        "tamanho_amostra": tamanho_amostra,
         "calibracao": calibracao,
         "trecho": {
             "km_inicio": round(min(f.km_inicio for f in faixas), 3),
@@ -866,6 +868,7 @@ def resumo_inventario(inventario: dict[str, Any]) -> dict[str, Any]:
     return {
         "trecho": inventario.get("trecho"),
         "norma": inventario.get("norma"),
+        "tamanho_amostra": inventario.get("tamanho_amostra", TAMANHO_AMOSTRA),
         "total_placas": len(inventario.get("placas", [])),
         "total_amostras": len(inventario.get("amostras", [])),
         "total_descartadas": len(inventario.get("descartadas", [])),

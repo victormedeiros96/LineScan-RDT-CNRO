@@ -8,6 +8,8 @@ export interface ViagemConfig {
   sentido: 'crescente' | 'decrescente'
   tipo_faixa: 'simples' | 'dupla'
   faixa: 1 | 2 | null
+  /** Placas por amostra do ICP (DNIT 062: de preferência 20). */
+  tamanho_amostra?: number
 }
 
 export type Step = 'select-type' | 'config-viagem' | 'select-folder' | 'processing'
