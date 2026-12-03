@@ -2177,13 +2177,6 @@ export function IcpView() {
           <div className="grid-header">
             <div>
               <h3>Blocos do ICP sobre a imagem concatenada</h3>
-              <p className="description">
-                Cada bloco é o cruzamento de duas transversais com as duas longitudinais
-                (DNIT 062/2004-PRO). Contorno tracejado = fechamento com linha virtual
-                (junta estimada pelo tamanho médio). Linhas verticais = juntas detectadas
-                (ciano) e virtuais (laranja) aplicadas nos blocos. Use Ctrl/Cmd + roda
-                para ampliar.
-              </p>
             </div>
             <div className="km-selector-container">
               <button
