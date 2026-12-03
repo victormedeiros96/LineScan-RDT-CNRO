@@ -1792,7 +1792,24 @@ export function IcpView() {
                     <td>{item.amostra_id ?? '-'}</td>
                     <td>{item.km != null ? item.km.toFixed(3) : '-'}</td>
                     <td>
-                      {item.dedutivel ? (
+                      {item.tipo === 7 ? (
+                        <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <span>T7 Fissura linear</span>
+                          <select
+                            value={item.severidade ?? 'B'}
+                            onChange={(e) => editarPremarcacao(item.id, { severidade: e.target.value })}
+                          >
+                            <option value="B">B</option>
+                            <option value="M">M</option>
+                            <option value="A">A</option>
+                          </select>
+                          <span style={{ fontSize: 11, opacity: 0.7 }}>
+                            {item.geometria?.abertura_mm != null
+                              ? `abertura ~${item.geometria.abertura_mm.toFixed(1)} mm`
+                              : 'abertura não medida'}
+                          </span>
+                        </span>
+                      ) : item.dedutivel ? (
                         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <select
                             value={item.tipo}

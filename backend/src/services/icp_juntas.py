@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from src.services import icp_placas
+from src.services import icp_placas, icp_trincas
 
 logger = logging.getLogger(__name__)
 
@@ -498,6 +498,7 @@ def detectar_estrutura(
     transversais: list[dict[str, Any]] = []
     retas_por_bloco: dict[int, tuple[Any, Any]] = {}
     blocos_ranges: list[tuple[int, float, float]] = []
+    trincas: list[dict[str, Any]] = []
 
     grupos = _agrupar_por_bloco(faixas)
     for indice, (bloco_indice, faixas_bloco) in enumerate(grupos):
@@ -509,7 +510,21 @@ def detectar_estrutura(
         y0_global = (km_inicio - km0) * 1_000.0 * icp_placas.PX_POR_METRO
         blocos_ranges.append((bloco_indice, y0_global, y0_global + altura_display))
 
-        formas = modelo.detectar(strip)
+        formas, prob = icp_trincas.inferir_formas_com_probabilidade(
+            modelo, strip, config.limiar
+        )
+        # RDT1-74: a mesma inferência traz a classe ``trinca``; não roda o
+        # modelo de novo. As trincas viram pré-marcações T7 (ver icp_trincas).
+        trincas.extend(
+            icp_trincas.extrair_trincas(
+                formas,
+                prob,
+                escala=escala,
+                y0_global=y0_global,
+                km0=km0,
+                bloco_indice=bloco_indice,
+            )
+        )
         pontos = ProvedorTrincaDetector.para_pontos(formas, "junta")
         inicio_transversais = len(transversais)
         if pontos:
@@ -574,6 +589,7 @@ def detectar_estrutura(
         "retas_por_bloco": retas_por_bloco,
         "blocos_ranges": blocos_ranges,
         "km0": km0,
+        "trincas": trincas,
     }
 
 

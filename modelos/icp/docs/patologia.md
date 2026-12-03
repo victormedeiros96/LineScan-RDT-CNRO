@@ -13,7 +13,7 @@ ou extensão real.
 |---|---|---|
 | **panela** | cavidade/depressão na superfície (buraco) | objeto pequeno, ~0,15% da imagem |
 | **remendo** | área reparada (tapa-buraco / patch) | geralmente maior e mais alongado |
-| **trinca isolada** | fissura única, contínua | anotada no dataset de segmentação, fora deste modelo |
+| **trinca isolada** | fissura única, contínua | **não** é detectada por este modelo; a classe `trinca` do `trinca-detector` (juntas) alimenta a pré-marcação T7 (RDT1-74) |
 | **couro de jacaré** | fissuração em malha (alligator cracking) | idem, fora deste modelo |
 | **junta de dilatação** | junta entre placas | tratada em subprojeto separado (máscara fina) |
 

@@ -13,6 +13,7 @@ from src.services import (
     icp_patologia,
     icp_placas,
     icp_premarcacoes,
+    icp_trincas,
     job_store,
     viagem_store,
 )
@@ -314,6 +315,26 @@ def _processar_placas_icp(
     patologias_resumo: dict | None = None
     premarcacoes_resumo: dict | None = None
     patologias: dict | None = None
+    trincas_resumo: dict | None = None
+    trincas_premarcacoes: list[dict] | None = None
+    # RDT1-74: trincas da classe ``trinca`` do trinca-detector (mesma inferência
+    # das juntas). Só existem no caminho automático, onde a estrutura é detectada.
+    trincas_brutas = (estrutura or {}).get("trincas") or []
+    if trincas_brutas:
+        try:
+            trincas_payload = icp_trincas.gerar_trincas(
+                destino, trincas=trincas_brutas, inventario=inventario
+            )
+            trincas_resumo = trincas_payload.get("resumo")
+            trincas_premarcacoes = trincas_payload.get("premarcacoes")
+        except Exception as exc:
+            logger.warning(
+                "ICP %s: trincas não associadas às placas: %s",
+                destino.name,
+                exc,
+                exc_info=True,
+            )
+            avisos.append("Trincas detectadas não associadas às placas: " + str(exc))
     try:
         # RDT1-65: detecção de patologias por placa (pré-rotulagem assistida).
         # Não alimenta o cálculo do ICP; apenas persiste icp_patologias.json.
@@ -331,11 +352,15 @@ def _processar_placas_icp(
         )
         avisos.append("Detecção de patologias não executada: " + str(exc))
 
-    if patologias is not None:
+    if patologias is not None or trincas_premarcacoes:
         try:
             # RDT1-66: converte detecções em pré-marcações pendentes de revisão.
+            # RDT1-74: inclui as fissuras lineares (T7) das trincas detectadas.
             premarcacoes = icp_premarcacoes.gerar_premarcacoes(
-                destino, patologias=patologias, inventario=inventario
+                destino,
+                patologias=patologias,
+                inventario=inventario,
+                trincas=trincas_premarcacoes,
             )
             premarcacoes_resumo = premarcacoes.get("resumo")
         except Exception as exc:
@@ -361,6 +386,7 @@ def _processar_placas_icp(
         "inventario_resumo": icp_placas.resumo_inventario(inventario),
         "patologias": patologias_resumo,
         "premarcacoes": premarcacoes_resumo,
+        "trincas": trincas_resumo,
     }
 
 

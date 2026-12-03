@@ -303,6 +303,8 @@ export interface IcpPremarcacao {
   status: string
   revisao_pendente: boolean
   box?: IcpForma | null
+  formas?: IcpForma[]
+  geometria?: { abertura_mm?: number | null } | null
   area_m2?: number | null
   confianca?: { detector?: number | null; classificador?: number | null }
 }
