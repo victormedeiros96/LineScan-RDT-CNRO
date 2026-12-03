@@ -511,6 +511,10 @@ export function getIcpLaudoCsvUrl(viagemNome: string): string {
   return `/api/relatorios/icp/${encodeURIComponent(viagemNome)}/laudo.csv`
 }
 
+export function getIcpLaudoPdfUrl(viagemNome: string): string {
+  return `/api/relatorios/icp/${encodeURIComponent(viagemNome)}/laudo.pdf`
+}
+
 export async function listarFaixas(viagemNome: string): Promise<FaixaInfo[]> {
   const { data } = await api.get(`/pastas/faixas/${encodeURIComponent(viagemNome)}`)
   return data.faixas ?? []

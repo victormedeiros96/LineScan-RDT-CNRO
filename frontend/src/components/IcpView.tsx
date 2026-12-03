@@ -13,7 +13,7 @@ import {
   descartarPremarcacaoIcp,
   getImagemUrl,
   getIcpExportUrl,
-  getIcpLaudoCsvUrl,
+  getIcpLaudoPdfUrl,
   getTileUrl,
   importarFichaIcp,
   listarFaixas,
@@ -1046,7 +1046,7 @@ export function IcpView() {
     setExportando(true)
     setErro('')
     try {
-      const resposta = await fetch(getIcpLaudoCsvUrl(nome))
+      const resposta = await fetch(getIcpLaudoPdfUrl(nome))
       if (!resposta.ok) {
         throw new Error(await resposta.text())
       }
@@ -1054,7 +1054,7 @@ export function IcpView() {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `laudo_icp_${nome}.csv`
+      link.download = `laudo_icp_${nome}.pdf`
       link.click()
       URL.revokeObjectURL(url)
     } catch (err: unknown) {
