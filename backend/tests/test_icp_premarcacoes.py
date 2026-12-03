@@ -130,6 +130,56 @@ def test_json_persistido_e_valido(tmp_path: Path) -> None:
     assert conteudo == payload
 
 
+def _trinca(placa_id: str, severidade: str = "M") -> dict:
+    return {
+        "id": f"{placa_id}-T7",
+        "placa_id": placa_id,
+        "amostra_id": "A001",
+        "km": 0.1,
+        "origem": "auto",
+        "confianca": {"detector": 0.9, "classificador": None},
+        "status": "pendente",
+        "tipo": 7,
+        "severidade": severidade,
+        "severidade_pendente": False,
+        "dedutivel": True,
+        "revisao_pendente": True,
+        "geometria": {"abertura_mm": 18.0},
+        "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+        "formas": [{"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}],
+    }
+
+
+def test_inclui_trincas_t7_e_respeita_manual(tmp_path: Path) -> None:
+    payload = icp_premarcacoes.gerar_premarcacoes(
+        tmp_path,
+        patologias=_patologias([]),
+        inventario=_INVENTARIO,
+        manuais=[{"placa_id": "P0002", "tipo": 7, "ativo": True}],
+        trincas=[_trinca("P0001"), _trinca("P0002")],
+    )
+
+    assert [p["id"] for p in payload["premarcacoes"]] == ["P0001-T7"]
+    assert payload["premarcacoes"][0]["geometria"] == {"abertura_mm": 18.0}
+    assert payload["resumo"]["ignoradas_por_manual"] == 1
+
+
+def test_editar_trinca_t7_ajusta_severidade(tmp_path: Path) -> None:
+    icp_premarcacoes.gerar_premarcacoes(
+        tmp_path,
+        patologias=_patologias([]),
+        inventario=_INVENTARIO,
+        manuais=[],
+        trincas=[_trinca("P0001")],
+    )
+
+    item = icp_premarcacoes.editar(tmp_path, "P0001-T7", severidade="A")
+
+    assert item["tipo"] == 7
+    assert item["severidade"] == "A"
+    assert item["severidade_pendente"] is False
+
+
 def _escrever_inventario(tmp_path: Path) -> None:
     inventario = {
         "amostras": [{"id": "A001", "placas": ["P0001", "P0002"]}],

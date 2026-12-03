@@ -107,6 +107,7 @@ soft delete e/ou restore do backup (ver abaixo).
 | `icp_trecho.py` | ICP do trecho por inspeção total/amostragem e recálculo de `n` (RDT1-25) |
 | `icp_laudo.py` | Laudo do ICP com as seções do item 5.5 e amostras com ICP ≤ 40 (RDT1-26) |
 | `icp_patologia.py` | Detecção de patologias por placa nas ROIs do rígido (patologia_v1, RDT1-65) |
+| `icp_trincas.py` | Extrai a classe `trinca` do trinca-detector, estima abertura/severidade e associa às placas (RDT1-74) |
 | `icp_premarcacoes.py` | Pré-marcações automáticas e revisão/confirmação antes do ICP (RDT1-66/67) |
 | `planilha_import.py` | Importação da planilha de afundamento das trilhas de roda (TRI/TRE) |
 | `routes_folders.py` | API principal (trabalhos, análise, uploads) |
@@ -1066,6 +1067,46 @@ duplicam.
 Regressão: `backend/tests/test_patologia_v1_*`, `test_icp_patologia.py`,
 `test_icp_premarcacoes.py`, `test_api_icp_premarcacoes.py` e o e2e
 `test_e2e_autorotulagem_icp.py` (auto confirmado == marcação manual).
+
+### Trincas com o trinca-detector (RDT1-74)
+
+O modelo externo usado para as juntas (`trinca_junta_limpo_ts.pt`) tem **duas
+classes**: `ROTULOS = {1: "trinca", 2: "junta"}`. Antes, o ICP chamava sempre
+`para_pontos(formas, "junta")` e descartava as trincas. Agora a **mesma
+inferência** sobre o strip do bloco também alimenta `icp_trincas.py` — sem nova
+passada de GPU.
+
+Para cada polilinha `trinca`:
+
+1. a geometria é levada ao display da viagem (1024 px/m), gerando `km` e `x_m`
+   no mesmo referencial das placas;
+2. a **abertura** é estimada pela espessura perpendicular da máscara de
+   probabilidade (limiar 0,5), convertida em mm pela calibração do frame cru
+   (4096×1024 px = 4×2 m; 0,9766 mm/px em x e 1,953 mm/px em y);
+3. a abertura define a severidade **B/M/A** de fissura linear (tipo 7) pelos
+   limiares de 12 mm e 50 mm (DNIT 060/2004-PRO, Anexo E; ver
+   `icp_severidade.severidade_fissura_linear`);
+4. as trincas são agrupadas por placa (uma pré-marcação por placa, com todas as
+   caixas em `formas` e a maior abertura como severidade) e gravadas em
+   `dados/<viagem>/icp_trincas.json` (`trincas` + `premarcacoes`);
+5. o job mescla essas pré-marcações **T7 Fissuras lineares** às de
+   panela/remendo. Nada entra no cálculo até o revisor **confirmar** (ou
+   ajustar a severidade) na tela; confirmar cria a marcação real com
+   `geometria={"abertura_mm": …}` e `formas`.
+
+API: as trincas aparecem no mesmo `GET /api/relatorios/icp/{viagem}/premarcacoes`
+(tipo 7). O resumo do job ganhou a chave `trincas`
+(`total_trincas`, `placas_com_trinca`, `por_severidade`).
+
+**Limitações:** a largura da máscara é uma **estimativa** da abertura e precisa
+ser conferida contra a calibração mm/px (#53) em levantamentos reais; o modelo
+só separa `trinca` de `junta` — fissura de canto (2), placa dividida (3),
+retração plástica (15) etc. continuam dependendo de reclassificação humana; o
+modelo não detecta couro de jacaré.
+
+Regressão: `backend/tests/test_icp_trincas.py` (abertura pela máscara,
+calibração anisotrópica, mapeamento km/x_m, associação à placa, persistência) e
+`test_icp_premarcacoes.py` (T7 mesclado, manual vence, edição de severidade).
 
 ### Catálogo de classes de defeitos do ICP (RDT1-50)
 

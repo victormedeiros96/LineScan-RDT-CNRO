@@ -94,13 +94,16 @@ def gerar_premarcacoes(
     patologias: dict[str, Any] | None = None,
     inventario: dict[str, Any] | None = None,
     manuais: list[dict[str, Any]] | None = None,
+    trincas: list[dict[str, Any]] | None = None,
     limite_area_m2: float = LIMITE_AREA_M2,
 ) -> dict[str, Any]:
     """Gera e persiste as pré-marcações pendentes da viagem.
 
     ``patologias``/``inventario``/``manuais`` podem ser injetados (testes); sem
     eles, são lidos de ``icp_patologias.json``, ``icp_placas.json`` e das
-    marcações manuais em disco. Reexecutar sobrescreve o artefato (idempotente).
+    marcações manuais em disco. ``trincas`` (RDT1-74) são as pré-marcações T7 já
+    associadas às placas por :mod:`src.services.icp_trincas`; sem elas, tenta
+    ``icp_trincas.json``. Reexecutar sobrescreve o artefato (idempotente).
     """
     destino = Path(destino)
     if patologias is None:
@@ -111,6 +114,11 @@ def gerar_premarcacoes(
         inventario = _carregar_inventario(destino)
     if manuais is None:
         manuais = icp_marcacoes.listar(destino)
+    if trincas is None:
+        from src.services import icp_trincas
+
+        payload_trincas = icp_trincas.carregar_trincas(destino)
+        trincas = (payload_trincas or {}).get("premarcacoes") or []
 
     rois = _rois_por_placa(inventario)
     manuais_chaves = {
@@ -187,6 +195,15 @@ def gerar_premarcacoes(
             existente["confianca"].get("classificador") or 0
         ):
             premarcacoes[chave] = candidata
+
+    # RDT1-74: trincas do trinca-detector já vêm agregadas por placa (tipo 7).
+    for item in trincas:
+        placa_id = str(item.get("placa_id"))
+        tipo = int(item.get("tipo") or 7)
+        if (placa_id, tipo) in manuais_chaves:
+            ignoradas_manual += 1
+            continue
+        premarcacoes[(placa_id, tipo)] = dict(item)
 
     lista = sorted(
         premarcacoes.values(),
@@ -270,8 +287,21 @@ def editar(
         raise ValueError("Pré-marcação já revisada.")
 
     novo_tipo = int(item["tipo"]) if tipo is None else int(tipo)
+    if novo_tipo == 7:
+        # Fissura linear (trinca-detector): severidade automática, mas o
+        # revisor pode corrigir o grau antes de confirmar.
+        nova_sev = str(severidade or item.get("severidade") or "").strip().upper()
+        if severidade is not None:
+            if nova_sev not in ("B", "M", "A"):
+                raise ValueError("A severidade deve ser B, M ou A.")
+            item["severidade"] = nova_sev
+            item["severidade_pendente"] = False
+        _salvar(base, payload)
+        return item
     if novo_tipo not in (8, 9):
         raise ValueError("O tipo do reparo deve ser 8 (grande) ou 9 (pequeno).")
+    if int(item.get("tipo") or 0) == 7:
+        raise ValueError("A fissura linear (T7) não vira reparo (T8/T9).")
     nova_sev = str(severidade or item.get("severidade") or "B").strip().upper()
     if nova_sev not in ("B", "M", "A"):
         raise ValueError("A severidade deve ser B, M ou A.")
@@ -306,9 +336,10 @@ def confirmar(
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Confirma uma pré-marcação e recalcula a amostra (só se dedutível).
 
-    Reparos (T8/T9) viram marcação real via :mod:`icp_marcacoes` (com ``formas``
-    do box da detecção), disparando o recálculo da amostra. Buracos (T20) são
-    apenas confirmados como registro, sem afetar o cálculo.
+    Reparos (T8/T9), fissuras lineares (T7) e demais dedutíveis viram marcação
+    real via :mod:`icp_marcacoes` (com ``formas``/``geometria`` da detecção),
+    disparando o recálculo da amostra. Buracos (T20) são apenas confirmados como
+    registro, sem afetar o cálculo.
     """
     payload = carregar_premarcacoes(base)
     if payload is None:
@@ -326,7 +357,7 @@ def confirmar(
         total = _total_amostra(base, item.get("amostra_id"))
         if total <= 0:
             raise ValueError("A amostra desta placa não tem placas para calcular.")
-        formas = [item["box"]] if item.get("box") else None
+        formas = item.get("formas") or ([item["box"]] if item.get("box") else None)
         try:
             marcacao, resultado = icp_marcacoes.adicionar(
                 base,
@@ -337,6 +368,7 @@ def confirmar(
                 tipo=int(item["tipo"]),
                 severidade=item.get("severidade"),
                 km=item.get("km"),
+                geometria=item.get("geometria"),
                 formas=formas,
                 autor=autor,
             )
