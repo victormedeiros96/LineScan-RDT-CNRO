@@ -1174,6 +1174,37 @@ async def exportar_icp(
     )
 
 
+@router.get("/icp/{viagem_nome}/exportar.xlsx")
+async def exportar_icp_xlsx(
+    viagem_nome: str,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Exporta o ICP em planilha formatada (.xlsx).
+
+    Abas: Resumo (metadados, trecho e amostras), Defeitos (uma linha por
+    defeito), Laudo (seções do item 5.5) e Metodologia. Somente valores, sem
+    fórmulas — o cálculo continua em :mod:`src.services.icp_calculator`.
+    """
+    from src.services.icp_export_xlsx import gerar_xlsx
+
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    laudo = _montar_laudo_icp(base)
+    conteudo = gerar_xlsx(laudo, viagem=base.name)
+    media_type = (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content=conteudo,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="icp_{base.name}.xlsx"',
+            "Content-Type": media_type,
+        },
+    )
+
+
 @router.post("/exportar/{viagem_nome}")
 async def exportar_viagem(
     viagem_nome: str,

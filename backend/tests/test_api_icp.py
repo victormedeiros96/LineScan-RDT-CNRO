@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
+import openpyxl
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -410,3 +412,73 @@ def test_exporta_laudo_csv_com_secoes(viagem: Path, monkeypatch: pytest.MonkeyPa
     # Amostra em branco entra no resumo, mas não na tabela de defeitos.
     assert "ICP_2" in texto
     assert "ICP_2,33.62" not in texto.split("DEFEITOS (UMA LINHA POR DEFEITO)")[1].split("JUNTAS E SELANTE")[0]
+
+
+def test_exporta_icp_em_xlsx_formatado(viagem: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        resultado_store, "carregar_resultados", lambda *_args, **_kwargs: _resultados_laudo()
+    )
+
+    resposta = _cliente(viagem).get("/api/relatorios/icp/Viagem ICP/exportar.xlsx")
+
+    assert resposta.status_code == 200
+    assert "spreadsheetml" in resposta.headers["content-type"]
+    assert "icp_Viagem ICP.xlsx" in resposta.headers["content-disposition"]
+
+    wb = openpyxl.load_workbook(io.BytesIO(resposta.content), data_only=False)
+    assert set(wb.sheetnames) == {"Resumo", "Defeitos", "Laudo", "Metodologia"}
+
+    # Regra do card: somente valores, nenhuma fórmula.
+    for ws in wb.worksheets:
+        for linha in ws.iter_rows():
+            for celula in linha:
+                assert not (isinstance(celula.value, str) and celula.value.startswith("="))
+
+    resumo = [c.value for row in wb["Resumo"].iter_rows() for c in row if c.value is not None]
+    assert "BR-364" in resumo
+    assert "ICP_3" in resumo
+    assert "Ruim" in resumo
+
+    # Defeitos: uma linha por defeito; amostra em branco não aparece.
+    defeitos = wb["Defeitos"]
+    nao_dados = {
+        None,
+        "AMOSTRA",
+        "DEFEITOS — UMA LINHA POR (AMOSTRA, DEFEITO)",
+    }
+    amostras_defeitos = [
+        celula.value for celula in defeitos["A"] if celula.value not in nao_dados
+    ]
+    assert "ICP_1" in amostras_defeitos
+    assert "ICP_3" in amostras_defeitos
+    assert "ICP_2" not in amostras_defeitos
+
+    # Amostra crítica (ICP ≤ 40) destacada em vermelho.
+    linha_critica = next(
+        row for row in defeitos.iter_rows() if row[0].value == "ICP_3"
+    )
+    assert any(
+        celula.fill
+        and celula.fill.fgColor
+        and "FFC7CE" in str(celula.fill.fgColor.rgb)
+        for celula in linha_critica
+    )
+
+    laudo = [c.value for row in wb["Laudo"].iter_rows() for c in row if c.value is not None]
+    assert any("f) Amostras com ICP" in str(valor) for valor in laudo)
+    metodologia = [
+        c.value for row in wb["Metodologia"].iter_rows() for c in row if c.value is not None
+    ]
+    assert any("VDC" in str(valor) for valor in metodologia)
+
+
+def test_exporta_xlsx_sem_resultados_retorna_404(
+    viagem: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        resultado_store, "carregar_resultados", lambda *_args, **_kwargs: []
+    )
+
+    resposta = _cliente(viagem).get("/api/relatorios/icp/Viagem ICP/exportar.xlsx")
+
+    assert resposta.status_code == 404

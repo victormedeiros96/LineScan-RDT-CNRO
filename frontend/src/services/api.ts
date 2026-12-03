@@ -502,7 +502,7 @@ export async function obterLaudoIcp(viagemNome: string): Promise<IcpLaudo> {
 }
 
 export function getIcpExportUrl(viagemNome: string): string {
-  return `/api/relatorios/icp/${encodeURIComponent(viagemNome)}/exportar`
+  return `/api/relatorios/icp/${encodeURIComponent(viagemNome)}/exportar.xlsx`
 }
 
 export function getIcpLaudoCsvUrl(viagemNome: string): string {

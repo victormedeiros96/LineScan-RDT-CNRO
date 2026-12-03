@@ -1030,7 +1030,7 @@ export function IcpView() {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `icp_${nome}.csv`
+      link.download = `icp_${nome}.xlsx`
       link.click()
       URL.revokeObjectURL(url)
     } catch (err: unknown) {

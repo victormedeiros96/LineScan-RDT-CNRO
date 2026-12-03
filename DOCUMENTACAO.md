@@ -353,9 +353,36 @@ resumo do trecho, a distribuição de conceitos e filtros por seção (defeitos,
 juntas/selante, atípicos, assentamentos, buracos, ICP ≤ 40) e por amostras
 críticas; dois botões exportam a planilha e o laudo.
 
+### Planilha formatada do ICP (RDT1-71)
+
+O botão **Exportar planilha** passou a baixar um `.xlsx` formatado em vez do CSV
+achatado. A geração fica em `backend/src/services/icp_export_xlsx.py`
+(`gerar_xlsx`) e usa apenas os valores já calculados por `icp_laudo.montar_laudo`
+— **não há fórmula, peso ou faixa de conceito recalculada** no arquivo. O layout
+é inspirado na planilha-simulador da DNIT 062/2004-PRO usada como referência,
+sem adotar o método dela.
+
+Abas:
+
+* **Resumo** — metadados da viagem, resultado do trecho (ICPt, conceito, `N`,
+  amostras inspecionadas, `S`, `e`, `n` mínimo e suficiência amostral),
+  distribuição por conceito e tabela por amostra (VDT, `q`, VDC, ICP, conceito,
+  marca de ICP ≤ 40);
+* **Defeitos** — formato longo, uma linha por (amostra, defeito), com destaque
+  vermelho para amostras com ICP ≤ 40;
+* **Laudo** — seções (a)–(h) do item 5.5 da norma, incluindo juntas/selante,
+  atípicos, desgaste, assentamentos, buracos e as amostras com ICP ≤ 40;
+* **Metodologia** — fórmulas, faixas do Anexo B e citação da fonte/método.
+
+API: `GET /api/relatorios/icp/{viagem}/exportar.xlsx` (o CSV
+`.../exportar` e o laudo `.../laudo.csv` continuam disponíveis). Arquivo somente
+valores, com cabeçalho em negrito, painel congelado, autofiltro e destaque das
+amostras críticas.
+
 Regressão: `backend/tests/test_icp_laudo.py` (seções, amostra em branco,
 limite `ICP = 40`, extensão das juntas, trecho persistido) e
-`test_api_icp.py` (JSON e CSV do laudo).
+`test_api_icp.py` (JSON/CSV do laudo e abas, valores e ausência de fórmulas no
+`.xlsx`).
 
 ---
 
