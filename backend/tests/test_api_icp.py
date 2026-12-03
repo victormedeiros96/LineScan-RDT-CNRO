@@ -414,6 +414,30 @@ def test_exporta_laudo_csv_com_secoes(viagem: Path, monkeypatch: pytest.MonkeyPa
     assert "ICP_2,33.62" not in texto.split("DEFEITOS (UMA LINHA POR DEFEITO)")[1].split("JUNTAS E SELANTE")[0]
 
 
+def test_exporta_laudo_pdf(viagem: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        resultado_store, "carregar_resultados", lambda *_args, **_kwargs: _resultados_laudo()
+    )
+
+    resposta = _cliente(viagem).get("/api/relatorios/icp/Viagem ICP/laudo.pdf")
+
+    assert resposta.status_code == 200
+    assert resposta.headers["content-type"] == "application/pdf"
+    assert "laudo_icp_Viagem ICP.pdf" in resposta.headers["content-disposition"]
+    assert resposta.content.startswith(b"%PDF")
+    assert resposta.content.count(b"/Type /Page") >= 1
+
+
+def test_exporta_laudo_pdf_sem_resultados_retorna_404(
+    viagem: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(resultado_store, "carregar_resultados", lambda *_args, **_kwargs: [])
+
+    resposta = _cliente(viagem).get("/api/relatorios/icp/Viagem ICP/laudo.pdf")
+
+    assert resposta.status_code == 404
+
+
 def test_exporta_icp_em_xlsx_formatado(viagem: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         resultado_store, "carregar_resultados", lambda *_args, **_kwargs: _resultados_laudo()

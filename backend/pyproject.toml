@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.10.0",
     "pydantic-settings>=2.7.0",
     "openpyxl>=3.1.5",
+    "reportlab>=4.2.0",
     "pandas>=2.2.0",
     "python-multipart>=0.0.18",
     "opencv-contrib-python-headless>=4.10.0",

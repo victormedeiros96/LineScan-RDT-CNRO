@@ -13,6 +13,7 @@ from src.core.config import Settings
 from src.core.dependencies import get_settings_dep
 from src.services import (
     icp_laudo,
+    icp_laudo_pdf,
     icp_marcacoes,
     icp_placas,
     icp_premarcacoes,
@@ -1028,6 +1029,26 @@ async def exportar_laudo_icp_csv(
         headers={
             "Content-Disposition": f"attachment; filename=laudo_icp_{base.name}.csv",
             "Content-Type": "text/csv; charset=utf-8",
+        },
+    )
+
+
+@router.get("/icp/{viagem_nome}/laudo.pdf")
+async def exportar_laudo_icp_pdf(
+    viagem_nome: str,
+    settings: Settings = Depends(get_settings_dep),
+):
+    """Laudo do ICP em PDF assinável (DNIT 062/2004-PRO, item 5.5)."""
+    base = _resolver_viagem(settings, viagem_nome)
+    if base is None:
+        raise HTTPException(404, f"Viagem não encontrada: {viagem_nome}")
+    laudo = _montar_laudo_icp(base)
+    conteudo = icp_laudo_pdf.gerar_pdf(laudo, viagem=base.name)
+    return Response(
+        content=conteudo,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename=laudo_icp_{base.name}.pdf",
         },
     )
 

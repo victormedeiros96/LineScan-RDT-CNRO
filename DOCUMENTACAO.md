@@ -346,6 +346,8 @@ API:
   metadados, resumo do trecho, resumo por amostra, uma linha por defeito,
   juntas/selante, atípicos, assentamentos, buracos, ICP ≤ 40 e distribuição
   por conceito;
+* `GET /api/relatorios/icp/{viagem}/laudo.pdf` — o mesmo laudo em PDF formatado
+  e assinável (item 5.5 da norma), usado pelo botão **Exportar laudo**;
 * o `GET .../icp/{viagem}/exportar` continua sendo a planilha normalizada (uma
   linha por defeito + linha `TRECHO`), agora complementada pelo laudo.
 
@@ -384,6 +386,32 @@ Regressão: `backend/tests/test_icp_laudo.py` (seções, amostra em branco,
 limite `ICP = 40`, extensão das juntas, trecho persistido) e
 `test_api_icp.py` (JSON/CSV do laudo e abas, valores e ausência de fórmulas no
 `.xlsx`).
+
+### Laudo do ICP em PDF (RDT1-73)
+
+O botão **Exportar laudo** deixou de baixar o CSV cru e passou a baixar um PDF
+formatado e assinável. A geração fica em
+`backend/src/services/icp_laudo_pdf.py` (`gerar_pdf`) e usa apenas o laudo já
+montado por `icp_laudo.montar_laudo` — **nenhum valor, peso ou faixa de conceito
+é recalculado**. A dependência `reportlab` é pura Python (sem bibliotecas de
+sistema no container).
+
+O PDF (A4 paisagem) traz:
+
+* cabeçalho com título, norma e metadados da viagem (rodovia, KM, faixas, datas,
+  operadores, gerado em);
+* resumo do trecho (ICPt, conceito, `N`, `n` mínimo, `S`, `e`, método) e
+  distribuição por conceito (Anexo B);
+* seções (a)–(h) do item 5.5: condição geral, conceito, juntas/selante,
+  defeitos atípicos, desgaste, assentamentos, buracos, sugestão de alteração de
+  conceito, causas prováveis, amostras com ICP ≤ 40 (destacadas), fichas anexas
+  e campo de assinatura/data;
+* cabeçalho de tabela repetido por página e rodapé com o número da página.
+
+API: `GET /api/relatorios/icp/{viagem}/laudo.pdf`. Os endpoints CSV
+(`.../exportar` e `.../laudo.csv`) continuam disponíveis por compatibilidade.
+Regressão: `test_api_icp.py` confere `Content-Type`, nome do arquivo, assinatura
+`%PDF` e o 404 sem resultados.
 
 ---
 
@@ -1300,10 +1328,10 @@ exportar o laudo.
   redimensionam (mesmos handles do editor do IGG) e o clique direito abre o menu
   de **troca de classe**. Cada caixa traz um **rótulo** (tipo-severidade + nome)
   e a cor segue a **classe (tipo)**, para distinguir as ocorrências na imagem.
-* **Exportar laudo** — `GET /api/relatorios/icp/{viagem}/exportar` devolve um
-  CSV com uma linha por defeito (amostra, metadados, tipo/defeito, severidade,
-  densidade, placas afetadas, VD) e as colunas de resumo (VDT, q, VDC, ICP,
-  conceito).
+* **Exportar laudo** — baixa o PDF assinável do item 5.5
+  (`GET /api/relatorios/icp/{viagem}/laudo.pdf`), com metadados, resumo do
+  trecho, seções (a)–(h) e amostras com ICP ≤ 40. A planilha normalizada (uma
+  linha por defeito + resumo) segue em `GET .../exportar`.
 * **Visualização (RDT1-45)** — a visão geral usa um **thumbnail JPEG** comprimido
   (`GET /api/pastas/imagem/{viagem}`, `largura_max`/`qualidade`; padrão 1024 px,
   qualidade 60 — resolução e qualidade reduzidas para abrir rápido), em vez do
