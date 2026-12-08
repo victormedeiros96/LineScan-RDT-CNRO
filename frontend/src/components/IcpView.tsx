@@ -982,7 +982,9 @@ export function IcpView() {
       setLaudo(laudoViagem)
       setPremarcacoes(premarcacoesViagem.premarcacoes ?? [])
       setPremarcacoesRegistros(premarcacoesViagem.registros ?? [])
-      if (lista.length === 0) {
+      if (lista.length === 0 && !(inv && (inv.amostras?.length ?? 0) > 0)) {
+        // Sem resultados e sem inventário não há como montar as amostras; com
+        // inventário, as amostras sem defeito já aparecem como ICP 100.
         setAviso('Nenhum resultado de ICP persistido. Importe a ficha de inspeção para calcular.')
       }
     } catch (err: unknown) {
