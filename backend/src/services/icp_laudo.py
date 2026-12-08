@@ -298,6 +298,67 @@ def _distribuicao(amostras: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return distribuicao
 
 
+def completar_amostras(
+    resultados: Iterable[Mapping[str, Any]],
+    inventario: Mapping[str, Any] | None,
+) -> list[Mapping[str, Any]]:
+    """Inclui amostras do inventário sem resultado como ICP 100 (amostra vazia).
+
+    A tela já sintetiza essas amostras; o laudo e as exportações partem dos
+    resultados persistidos, então precisam do mesmo complemento. Só completa
+    quando os resultados existentes são do próprio inventário (ou não há
+    resultados), para não misturar com resultados de ficha (ids ``ICP_n``).
+    """
+    itens = list(resultados)
+    amostras = list((inventario or {}).get("amostras") or [])
+    if not amostras:
+        return itens
+    ids = {str(a.get("id")) for a in amostras if a.get("id") is not None}
+    existentes = [
+        item
+        for item in itens
+        if item.get("amostra") is not None and not _eh_trecho(item)
+    ]
+    persistidas = {str(item.get("amostra")) for item in existentes}
+    if persistidas and not persistidas.issubset(ids):
+        # Resultados de ficha (ICP_n) fora do inventário: não mesclar.
+        return itens
+
+    extras: list[Mapping[str, Any]] = []
+    for amostra in amostras:
+        identificador = amostra.get("id")
+        if identificador is None:
+            continue
+        chave = str(identificador)
+        if (amostra.get("n_placas") or 0) <= 0 or chave in persistidas:
+            continue
+        extras.append(
+            {
+                "amostra": chave,
+                "tipo_analise": "icp",
+                "rodovia": None,
+                "km": None,
+                "km_inicial": amostra.get("km_inicio"),
+                "km_final": amostra.get("km_fim"),
+                "km_informado": True,
+                "local": None,
+                "pedagio": None,
+                "faixa": None,
+                "data": None,
+                "operador": None,
+                "total_placas": amostra.get("n_placas"),
+                "defeitos": [],
+                "vdt": 0.0,
+                "q": 0,
+                "vdc": 0.0,
+                "icp": 100.0,
+                "conceito": "Excelente",
+                "norma": NORMA_ICP,
+            }
+        )
+    return itens + extras
+
+
 def montar_laudo(
     resultados: Iterable[Mapping[str, Any]],
     *,

@@ -788,12 +788,18 @@ def _montar_laudo_icp(base: Path) -> dict:
     resultados = resultado_store.carregar_resultados(base.name, "icp")
     if resultados is None:
         raise HTTPException(503, "Banco de dados indisponível")
-    if not resultados:
-        raise HTTPException(404, "Nenhum resultado de ICP para esta viagem.")
     inventario = icp_placas.carregar_inventario(base)
+    # Completa com amostras do inventário sem resultado (ICP 100) e descarta o
+    # trecho persistido para recompor a média a partir do conjunto completo.
+    amostras = icp_laudo.completar_amostras(
+        [item for item in resultados if not icp_trecho.eh_trecho(item)],
+        inventario,
+    )
+    if not amostras:
+        raise HTTPException(404, "Nenhum resultado de ICP para esta viagem.")
     try:
         return icp_laudo.montar_laudo(
-            resultados,
+            amostras,
             larguras=icp_laudo.larguras_por_amostra(inventario),
         )
     except ValueError as exc:
@@ -1071,14 +1077,16 @@ async def exportar_icp(
     resultados = resultado_store.carregar_resultados(base.name, "icp")
     if resultados is None:
         raise HTTPException(503, "Banco de dados indisponível")
-    if not resultados:
-        raise HTTPException(404, "Nenhum resultado de ICP para esta viagem.")
     trecho = next(
         (item for item in resultados if icp_trecho.eh_trecho(item)), None
     )
-    amostras_resultados = [
-        item for item in resultados if not icp_trecho.eh_trecho(item)
-    ]
+    inventario = icp_placas.carregar_inventario(base)
+    amostras_resultados = icp_laudo.completar_amostras(
+        [item for item in resultados if not icp_trecho.eh_trecho(item)],
+        inventario,
+    )
+    if not amostras_resultados:
+        raise HTTPException(404, "Nenhum resultado de ICP para esta viagem.")
 
     output = io.StringIO()
     writer = csv.writer(output)
