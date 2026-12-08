@@ -198,7 +198,16 @@ def _item(resultado: ResultadoAnalise) -> dict[str, Any]:
     }
     item.update(resultado.detalhe or {})
     if resultado.tipo_analise == "icp":
-        item.setdefault("icp", float(resultado.valor))
+        # ICP = 100 - VDC (DNIT 062/2004-PRO, Anexo A, item 2). Deriva do VDC
+        # persistido para garantir o invariante mesmo em registros antigos cujo
+        # ``valor`` ficou obsoleto após um recálculo por marcação manual.
+        vdc = _to_float(item.get("vdc"))
+        if vdc is not None:
+            icp = round(100.0 - vdc, 2)
+            item["icp"] = icp
+            item["valor"] = icp
+        else:
+            item.setdefault("icp", float(resultado.valor))
     return item
 
 

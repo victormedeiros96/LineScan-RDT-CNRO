@@ -236,6 +236,7 @@ def _recalcular(
             "q": 0,
             "vdc": 0.0,
             "icp": 100.0,
+            "valor": 100.0,
             "conceito": "Excelente",
             "composicao": {
                 "defeitos_ficha": 0,
@@ -278,6 +279,9 @@ def _recalcular(
             "marcacoes_manuais": sum(1 for m in marcacoes if m.get("ativo", True)),
             "total_placas": total_placas,
         },
+        # ``valor`` é a coluna persistida e precisa acompanhar o ICP recalculado
+        # (100 - VDC); senão ``resultado_store._valor`` regrava o valor antigo.
+        "valor": calculo["icp"],
         **{
             chave: calculo[chave]
             for chave in ("vdt", "q", "vdc", "icp", "conceito")
