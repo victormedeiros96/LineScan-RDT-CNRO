@@ -6,6 +6,7 @@ import pytest
 
 from src.services.icp_laudo import (
     LIMITE_ICP_CRITICO,
+    completar_amostras,
     larguras_por_amostra,
     montar_laudo,
 )
@@ -160,3 +161,54 @@ def test_larguras_por_amostra_usa_mediana() -> None:
     }
     assert larguras_por_amostra(inventario) == {"ICP_1": pytest.approx(3.6)}
     assert larguras_por_amostra(None) == {}
+
+
+_INVENTARIO_4 = {
+    "amostras": [
+        {"id": "A001", "n_placas": 12, "km_inicio": 0.00, "km_fim": 0.06},
+        {"id": "A002", "n_placas": 12, "km_inicio": 0.06, "km_fim": 0.12},
+        {"id": "A003", "n_placas": 12, "km_inicio": 0.12, "km_fim": 0.18},
+        {"id": "A004", "n_placas": 12, "km_inicio": 0.18, "km_fim": 0.24},
+    ]
+}
+
+
+def test_completar_amostras_inclui_inventario_sem_resultado_como_icp_100() -> None:
+    existente = _amostra("A002", 84.05)
+    completos = completar_amostras([existente], _INVENTARIO_4)
+
+    assert {item["amostra"] for item in completos} == {"A001", "A002", "A003", "A004"}
+    for item in completos:
+        if item["amostra"] == "A002":
+            continue
+        assert item["icp"] == 100.0
+        assert item["vdt"] == 0.0
+        assert item["vdc"] == 0.0
+        assert item["conceito"] == "Excelente"
+        assert item["defeitos"] == []
+        assert item["total_placas"] == 12
+
+
+def test_completar_amostras_nao_mistura_resultados_de_ficha() -> None:
+    """Com resultados de ficha (ICP_n) fora do inventário, não mescla."""
+    existente = _amostra("ICP_1", 70.0)
+    completos = completar_amostras([existente], _INVENTARIO_4)
+    assert [item["amostra"] for item in completos] == ["ICP_1"]
+
+
+def test_laudo_inclui_amostras_do_inventario_e_recompoe_media() -> None:
+    existente = _amostra(
+        "A002",
+        84.05,
+        defeitos=[{"tipo": 7, "severidade": "M", "densidade": 50.0, "vd": 15.95}],
+    )
+    completos = completar_amostras([existente], _INVENTARIO_4)
+
+    laudo = montar_laudo(completos)
+
+    assert laudo["total_amostras"] == 4
+    assert laudo["resumo_trecho"]["N"] == 4
+    assert laudo["resumo_trecho"]["icp"] == pytest.approx((84.05 + 100.0 * 3) / 4)
+    em_branco = {a["amostra"] for a in laudo["amostras"] if a["em_branco"]}
+    assert em_branco == {"A001", "A003", "A004"}
+    assert "A002" not in em_branco
