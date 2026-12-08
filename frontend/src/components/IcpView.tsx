@@ -710,22 +710,64 @@ export function IcpView() {
     [boxesPorPlaca],
   )
 
+  // Amostras do inventário sem resultado persistido aparecem como ICP 100
+  // (sem incidência de defeito). Só mescla quando os resultados persistidos são
+  // do próprio inventário (ou não há resultados), para não duplicar quando a
+  // origem é uma ficha importada (ids ICP_n).
+  const resultadosExibidos = useMemo(() => {
+    const amostras = inventario?.amostras ?? []
+    if (amostras.length === 0) return resultados
+    const idsInventario = new Set(amostras.map((a) => a.id))
+    const resultadosSaoDoInventario =
+      resultados.length === 0 ||
+      resultados.every((r) => !r.amostra || idsInventario.has(r.amostra))
+    if (!resultadosSaoDoInventario) return resultados
+    const presentes = new Set(resultados.map((r) => r.amostra))
+    const sinteticos: IcpResultado[] = amostras
+      .filter((a) => a.n_placas > 0 && !presentes.has(a.id))
+      .map((a) => ({
+        amostra: a.id,
+        rodovia: null,
+        km: null,
+        km_inicial: a.km_inicio,
+        km_final: a.km_fim,
+        km_informado: true,
+        local: null,
+        pedagio: null,
+        faixa: null,
+        data: null,
+        operador: null,
+        total_placas: a.n_placas,
+        defeitos: [],
+        vdt: 0,
+        q: 0,
+        vdc: 0,
+        icp: 100,
+        conceito: 'Excelente',
+        norma: inventario?.norma ?? 'DNIT 062/2004-PRO',
+      }))
+    if (sinteticos.length === 0) return resultados
+    return [...resultados, ...sinteticos].sort((a, b) =>
+      a.amostra.localeCompare(b.amostra),
+    )
+  }, [resultados, inventario])
+
   const resumo = useMemo(() => {
-    if (resultados.length === 0) return null
-    const icps = resultados.map((r) => r.icp ?? r.valor ?? 0)
+    if (resultadosExibidos.length === 0) return null
+    const icps = resultadosExibidos.map((r) => r.icp ?? r.valor ?? 0)
     const media = icps.reduce((acc, v) => acc + v, 0) / icps.length
     const conceitos = new Map<string, number>()
-    resultados.forEach((r) => {
+    resultadosExibidos.forEach((r) => {
       conceitos.set(r.conceito, (conceitos.get(r.conceito) ?? 0) + 1)
     })
     return {
-      total: resultados.length,
+      total: resultadosExibidos.length,
       media,
       melhor: Math.max(...icps),
       pior: Math.min(...icps),
       conceitos: Array.from(conceitos.entries()).sort((a, b) => b[1] - a[1]),
     }
-  }, [resultados])
+  }, [resultadosExibidos])
 
   const amostrasSemPlacas = useMemo(
     () => (inventario?.amostras ?? []).filter((amostra) => amostra.n_placas === 0),
@@ -1159,9 +1201,9 @@ export function IcpView() {
   const resultadoAmostra = useMemo(
     () =>
       amostraAtual
-        ? resultados.find((item) => item.amostra === amostraAtual) ?? null
+        ? resultadosExibidos.find((item) => item.amostra === amostraAtual) ?? null
         : null,
-    [resultados, amostraAtual],
+    [resultadosExibidos, amostraAtual],
   )
 
   const atualizarResultadoAmostra = useCallback((resultado: IcpResultado) => {
@@ -1890,7 +1932,7 @@ export function IcpView() {
         </div>
       )}
 
-      {resultados.length > 0 && (
+      {resultadosExibidos.length > 0 && (
         <div className="card icp-resultados-card">
           <div className="grid-header">
             <div>
@@ -1916,7 +1958,7 @@ export function IcpView() {
                 </tr>
               </thead>
               <tbody>
-                {resultados.map((item) => {
+                {resultadosExibidos.map((item) => {
                   const chave = item.amostra
                   const aberto = expandidos.has(chave)
                   const kmTexto = item.km_informado && item.km_inicial !== null
