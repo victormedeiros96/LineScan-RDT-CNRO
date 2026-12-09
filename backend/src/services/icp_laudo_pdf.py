@@ -244,6 +244,57 @@ def _metadados_tabela(laudo: Mapping[str, Any], estilos: Mapping[str, ParagraphS
     return tabela
 
 
+def _icp_valor(item: Mapping[str, Any]) -> float:
+    valor = item.get("icp")
+    if valor is None:
+        valor = item.get("valor")
+    try:
+        return float(valor or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _consolidacao_por_km(
+    amostras: Sequence[Mapping[str, Any]], *, limite: float
+) -> list[list[Any]]:
+    """Resume as amostras por quilômetro inteiro (a partir do km inicial).
+
+    Apenas agrega o que já veio do laudo (contagem, placas e faixa de ICP);
+    não recalcula peso, fator nem faixa de conceito.
+    """
+    grupos: dict[int, list[Mapping[str, Any]]] = {}
+    sem_km = 0
+    for item in amostras:
+        km = item.get("km_inicial")
+        try:
+            km_num = float(km)
+        except (TypeError, ValueError):
+            sem_km += 1
+            continue
+        grupos.setdefault(int(km_num), []).append(item)
+
+    linhas: list[list[Any]] = []
+    for km in sorted(grupos):
+        itens = grupos[km]
+        icps = [_icp_valor(item) for item in itens]
+        placas = sum(int(item.get("total_placas") or 0) for item in itens)
+        criticas = sum(1 for icp in icps if icp <= limite)
+        linhas.append(
+            [
+                km,
+                len(itens),
+                placas,
+                _num(sum(icps) / len(icps)),
+                _num(min(icps)),
+                _num(max(icps)),
+                criticas,
+            ]
+        )
+    if sem_km:
+        linhas.append(["—", sem_km, "—", "—", "—", "—", "—"])
+    return linhas
+
+
 def gerar_pdf(laudo: Mapping[str, Any], *, viagem: str = "") -> bytes:
     """Monta o laudo em PDF (A4 paisagem) e devolve os bytes."""
     estilos = _estilos()
@@ -293,12 +344,17 @@ def gerar_pdf(laudo: Mapping[str, Any], *, viagem: str = "") -> bytes:
     historia.append(_metadados_tabela(laudo, estilos))
     historia.append(Spacer(1, 6))
 
+    amostras = laudo.get("amostras") or []
+    defeitos = laudo.get("defeitos") or []
+    total_placas = sum(int(item.get("total_placas") or 0) for item in amostras)
+
     historia.append(Paragraph("Resumo do trecho", estilos["secao"]))
     resumo_linhas = [
         ["ICP do trecho", _num(trecho.get("icp", trecho.get("valor"))), "Conceito", _texto(trecho.get("conceito"))],
         ["N (amostras)", _texto(trecho.get("N")), "n mínimo", _texto(trecho.get("n_minimo"))],
         ["Desvio padrão (S)", _num(trecho.get("desvio_padrao")), "Erro admitido (e)", _num(trecho.get("e"))],
         ["Método", _texto(trecho.get("metodo")), "Total de amostras", _texto(laudo.get("total_amostras"))],
+        ["Total de placas", _texto(total_placas), "Total de defeitos", _texto(len(defeitos))],
     ]
     historia.append(
         _tabela(
@@ -326,6 +382,67 @@ def gerar_pdf(laudo: Mapping[str, Any], *, viagem: str = "") -> bytes:
             ],
             estilos=estilos,
             larguras=[50 * mm, 30 * mm, 35 * mm, 30 * mm, 30 * mm],
+        )
+    )
+
+    historia.append(Paragraph("Resumo por amostra", estilos["secao"]))
+    historia.append(
+        _tabela(
+            [
+                "Amostra",
+                "Rodovia",
+                "KM inicial",
+                "KM final",
+                "Faixa",
+                "Placas",
+                "VDT",
+                "q",
+                "VDC",
+                "ICP",
+                "Conceito",
+                "Em branco",
+                f"ICP <= {limite}",
+            ],
+            [
+                [
+                    item.get("amostra"),
+                    item.get("rodovia"),
+                    _num(item.get("km_inicial"), 3),
+                    _num(item.get("km_final"), 3),
+                    item.get("faixa"),
+                    item.get("total_placas"),
+                    _num(item.get("vdt")),
+                    item.get("q"),
+                    _num(item.get("vdc")),
+                    _num(item.get("icp")),
+                    item.get("conceito"),
+                    "sim" if item.get("em_branco") else "não",
+                    "sim" if item.get("critico") else "não",
+                ]
+                for item in amostras
+            ],
+            estilos=estilos,
+            destacar=[bool(item.get("critico")) for item in amostras],
+        )
+    )
+
+    consolidacao = _consolidacao_por_km(
+        amostras, limite=float(laudo.get("limite_icp_critico") or 40.0)
+    )
+    historia.append(Paragraph("Consolidação por km", estilos["secao"]))
+    historia.append(
+        _tabela(
+            [
+                "KM",
+                "Amostras",
+                "Placas",
+                "ICP médio",
+                "ICP mínimo",
+                "ICP máximo",
+                f"Amostras com ICP <= {limite}",
+            ],
+            consolidacao,
+            estilos=estilos,
         )
     )
 
@@ -458,6 +575,45 @@ def gerar_pdf(laudo: Mapping[str, Any], *, viagem: str = "") -> bytes:
                 estilos=estilos,
             )
         )
+
+    historia.append(
+        Paragraph("Todos os defeitos registrados (uma linha por amostra/defeito)", estilos["rotulo"])
+    )
+    historia.append(
+        _tabela(
+            [
+                "Amostra",
+                "KM inicial",
+                "KM final",
+                "Faixa",
+                "Tipo",
+                "Defeito",
+                "Severidade",
+                "Placas afetadas",
+                "Densidade (%)",
+                "VD",
+                f"ICP <= {limite}",
+            ],
+            [
+                [
+                    item.get("amostra"),
+                    _num(item.get("km_inicial"), 3),
+                    _num(item.get("km_final"), 3),
+                    item.get("faixa"),
+                    item.get("tipo"),
+                    item.get("nome"),
+                    item.get("severidade"),
+                    item.get("placas_afetadas"),
+                    _num(item.get("densidade")),
+                    _num(item.get("vd")),
+                    "sim" if item.get("critico") else "não",
+                ]
+                for item in defeitos
+            ],
+            estilos=estilos,
+            destacar=[bool(item.get("critico")) for item in defeitos],
+        )
+    )
 
     historia.append(Paragraph("d) Sugestão de alteração do conceito, se houver", estilos["secao"]))
     historia.append(_paragrafo(estilos, "—"))
